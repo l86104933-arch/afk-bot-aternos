@@ -1,50 +1,31 @@
-# AYUSH SMP AI Minecraft Bot v3.1
+# AYUSH SMP Secret AI Minecraft Bot
 
-Game-aware Mineflayer bot with reconnect, configurable AFK/survival modules, OpenAI chat companion, diagnostics, and a token-protected admin brain API.
+Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adaptive hostile-mob combat, multi-provider AI routing, diagnostics and Discord alerts.
+
+## Server
+- Host: ayushop.aternos.me
+- Java port: 58107 (Aternos may change this; verify after server start)
+- Minecraft: 1.21.11
+- Deploy branch: feature/ai-admin-railway
 
 ## Features
-- Reconnect with exponential backoff; no scheduled leave/rejoin cycle.
-- Anti-AFK look/jump/sneak options.
-- Optional pathfinder circle-walk and destination.
-- Optional mob avoidance, mob combat, auto-eat, bed-sleep and repeating chat.
-- Auto-login/register only when MC_AUTH_PASSWORD is configured.
-- Optional Discord connect/disconnect notifications.
-- Player chat: !ai <question>, !bot help, !bot status.
-- Live game state: players, position, health, hunger, dimension, weather, nearby entities and inventory.
-- Admin AI brain can inspect game state, recent runtime errors/events, send public messages, move near a player, inspect nearby blocks and use a strict safe command allowlist.
+- Exponential auto-reconnect; no periodic leave/rejoin cycle.
+- Anti-AFK, look-around, optional sneak/jump and pathfinder movement.
+- Optional mob avoidance; adaptive hostile combat with target filtering, best available sword/axe selection, approach and low-health retreat.
+- Auto-eat, bed-sleep, auto-login/register, optional repeating chat and Discord connection/error alerts.
+- AI chat companion and secured admin diagnostics brain.
+- OpenAI, Gemini and DeepSeek provider routing. AI_PROVIDER=auto tries whichever API keys are configured. This is provider fallback/routing, not a single fused model or shared training.
+- Live game awareness: position, health, hunger, dimension, weather, nearby entities, players and inventory.
 
-## Railway
-Deploy branch feature/ai-admin-railway with Node 20+. Railway runs npm start and health-checks /health.
+## Railway Variables
+Set MC_HOST=ayushop.aternos.me, MC_PORT=58107, MC_VERSION=1.21.11, BOT_USERNAME and a long random ADMIN_API_TOKEN.
+Add one or more AI keys: OPENAI_API_KEY, GEMINI_API_KEY, DEEPSEEK_API_KEY. API usage may cost money separately.
+Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for alerts. Keep all secrets only in Railway Variables.
 
-Required Variables:
-- MC_HOST: Aternos Java address.
-- MC_PORT: current Java port shown by Aternos.
-- BOT_USERNAME: bot Minecraft username.
-- ADMIN_API_TOKEN: long random secret.
-
-AI:
-- OPENAI_API_KEY: keep only in Railway Variables.
-- OPENAI_MODEL: defaults to gpt-4o-mini. AI API usage may incur separate charges.
-
-Optional settings are documented in .env.example.
-
-## Admin API
-All endpoints except /health and /api/public/status require:
-Authorization: Bearer YOUR_ADMIN_API_TOKEN
-
-- GET /api/admin/status: live state, errors, events and chat.
-- GET /api/admin/errors: recent errors.
-- GET /api/admin/chat: recent player chat.
-- POST /api/admin/server-logs: ingest authorized server log lines as JSON `{"lines":["...","..."]}`. The AI can then inspect these logs with its `get_server_logs` tool.
-- POST /api/admin/brain: JSON {"prompt":"Check bot health, diagnose recent errors and report what you find."}
-- POST /api/admin/command: JSON {"command":"time day"}; allowlist: list, time day/night, weather clear/rain.
-
-AI tools cannot run arbitrary shell or Minecraft commands, op, ban, kick, permission changes, file access or destructive actions. Minecraft username-based admin checks are intentionally not used because offline-mode usernames can be impersonated.
-
-## Important limitations
-- Start Aternos normally. This bot does not bypass queues, hosting limits, or platform rules.
-- The bot occupies one player slot. Aternos may disconnect automated clients; uninterrupted uptime is not guaranteed.
-- The bot reads its own runtime logs. It cannot access Aternos console logs unless an authorized log source is separately connected.
-- Potentially disruptive modules (combat, mob avoidance, circle walk, random jump, auto-eat, bed sleep, repeating chat) are disabled by default.
-- Rotate any Minecraft password or Discord webhook ever committed to Git history. Deleting a file from the latest commit does not erase old history.
-- Never commit .env, API keys, passwords, webhooks or admin tokens.
+## Important limits
+- Combat is a rules-based Mineflayer controller, not a human pro-player. It does not yet train itself from YouTube or browse/store tutorials automatically.
+- Test combat in a safe area. Mineflayer and server version support can affect movement and combat.
+- Aternos ports may change; automated clients can be disconnected and uptime is not guaranteed.
+- No arbitrary shell, OP, ban, kick, permission, file or destructive commands.
+- Aternos console logs are not available automatically; a separately authorized log forwarder is required.
+- Rotate credentials ever exposed in old Git history.
