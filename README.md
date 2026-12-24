@@ -6,7 +6,7 @@ Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adap
 - Host: ayushop.aternos.me
 - Java port: 58107 (Aternos may change this; verify after server start)
 - Minecraft: 1.21.11
-- Deploy branch: feature/ai-admin-railway
+- Deploy branch: main
 
 ## Features
 - Exponential auto-reconnect; no periodic leave/rejoin cycle.
