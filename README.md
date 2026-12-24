@@ -1,55 +1,49 @@
-# AYUSH SMP AI Admin Bot v3
+# AYUSH SMP AI Minecraft Bot v3.1
 
-Mineflayer bot with reconnect handling, optional anti-AFK movement, OpenAI-powered chat, health endpoint, and a token-protected admin API.
+Game-aware Mineflayer bot with reconnect, configurable AFK/survival modules, OpenAI chat companion, diagnostics, and a token-protected admin brain API.
 
-## Railway deployment
+## Features
+- Reconnect with exponential backoff; no scheduled leave/rejoin cycle.
+- Anti-AFK look/jump/sneak options.
+- Optional pathfinder circle-walk and destination.
+- Optional mob avoidance, mob combat, auto-eat, bed-sleep and repeating chat.
+- Auto-login/register only when MC_AUTH_PASSWORD is configured.
+- Optional Discord connect/disconnect notifications.
+- Player chat: !ai <question>, !bot help, !bot status.
+- Live game state: players, position, health, hunger, dimension, weather, nearby entities and inventory.
+- Admin AI brain can inspect game state, recent runtime errors/events, send public messages, move near a player, inspect nearby blocks and use a strict safe command allowlist.
 
-1. Create a Railway project and deploy this GitHub repository from branch feature/ai-admin-railway.
-2. Add the environment variables below in Railway -> service -> Variables.
-3. Deploy. Railway uses npm install and npm start.
-4. Open the generated Railway domain. The /health endpoint shows connection state.
+## Railway
+Deploy branch feature/ai-admin-railway with Node 20+. Railway runs npm start and health-checks /health.
 
-## Required variables
-
-- MC_HOST: current Aternos Java host.
+Required Variables:
+- MC_HOST: Aternos Java address.
 - MC_PORT: current Java port shown by Aternos.
-- BOT_USERNAME: Minecraft username for the bot.
-- ADMIN_API_TOKEN: long random secret for admin API.
+- BOT_USERNAME: bot Minecraft username.
+- ADMIN_API_TOKEN: long random secret.
 
-## Optional variables
+AI:
+- OPENAI_API_KEY: keep only in Railway Variables.
+- OPENAI_MODEL: defaults to gpt-4o-mini. AI API usage may incur separate charges.
 
-- MC_AUTH: offline for offline-mode accounts.
-- MC_AUTH_PASSWORD: only if your server login plugin requires it. Use a new password and never commit it.
-- MC_VERSION: leave blank for protocol auto-detection.
-- OPENAI_API_KEY: OpenAI API key for !ai questions. Store only in Railway Variables.
-- OPENAI_MODEL: defaults to gpt-4o-mini.
-- ANTI_AFK: set false to disable movement.
-- PORT: Railway provides this automatically.
-
-## Minecraft chat
-
-- !ai <question>: ask AI; 15-second per-player cooldown.
-- !bot help
-- !bot status
+Optional settings are documented in .env.example.
 
 ## Admin API
+All endpoints except /health and /api/public/status require:
+Authorization: Bearer YOUR_ADMIN_API_TOKEN
 
-Admin actions are not authorized by Minecraft username. Offline-mode servers allow username impersonation, so username-based admin checks are unsafe.
+- GET /api/admin/status: live state, errors, events and chat.
+- GET /api/admin/errors: recent errors.
+- GET /api/admin/chat: recent player chat.
+- POST /api/admin/brain: JSON {"prompt":"Check bot health, diagnose recent errors and report what you find."}
+- POST /api/admin/command: JSON {"command":"time day"}; allowlist: list, time day/night, weather clear/rain.
 
-Send HTTPS requests to your Railway domain:
-- POST /api/admin/command
-- Header: Authorization: Bearer <ADMIN_API_TOKEN>
-- JSON body: {"command":"time day"}
+AI tools cannot run arbitrary shell or Minecraft commands, op, ban, kick, permission changes, file access or destructive actions. Minecraft username-based admin checks are intentionally not used because offline-mode usernames can be impersonated.
 
-Allowed commands: time day, weather clear, list, and say <message>. Arbitrary commands are blocked. The bot needs relevant server permission/OP.
-
-GET /api/errors with the same token returns this bot process's recent errors. GET /health is public.
-
-## Important
-
-- The bot can report its own runtime/connection errors. It cannot read Aternos console logs unless an authorized log source is separately connected.
-- Start Aternos normally first. This bot does not bypass queues, hosting limits, or platform restrictions.
-- The bot uses one player slot.
-- Offline-mode username authentication is not secure.
-- Rotate any Minecraft login password or Discord webhook previously committed in repository history. Deleting a file from the latest commit does not erase old Git history.
-- Never commit .env, API keys, passwords, or admin tokens.
+## Important limitations
+- Start Aternos normally. This bot does not bypass queues, hosting limits, or platform rules.
+- The bot occupies one player slot. Aternos may disconnect automated clients; uninterrupted uptime is not guaranteed.
+- The bot reads its own runtime logs. It cannot access Aternos console logs unless an authorized log source is separately connected.
+- Potentially disruptive modules (combat, mob avoidance, circle walk, random jump, auto-eat, bed sleep, repeating chat) are disabled by default.
+- Rotate any Minecraft password or Discord webhook ever committed to Git history. Deleting a file from the latest commit does not erase old history.
+- Never commit .env, API keys, passwords, webhooks or admin tokens.
