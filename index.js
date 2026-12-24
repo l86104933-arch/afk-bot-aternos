@@ -85,8 +85,8 @@ function createBot() {
     bot.once('spawn',()=>{
       clearTimeout(connectTimeout);
       state.connected=true;state.lastSpawnAt=new Date().toISOString();state.reconnectAttempts=0;
-      state.mcData=minecraftData(bot.version);
-      state.move=new Movements(bot,state.mcData);
+      try { state.mcData=minecraftData(bot.version); state.move=new Movements(bot,state.mcData); }
+      catch(e) { state.mcData=null; state.move=null; record('WARN','This Mineflayer/minecraft-data release does not recognize '+bot.version+'; pathfinding and auto-eat are disabled. Update minecraft-data to enable them.'); }
       state.move.allowSprinting=true;
       record('INFO','Spawned: '+bot.username+' | MC '+bot.version+' | '+bot.game.gameMode);
       void discord('🟢 Bot connected to '+cfg.host+':'+cfg.port);
@@ -124,11 +124,11 @@ function startModules(bot) {
   }
   if(cfg.lookAround) every(()=>bot.look(Math.random()*Math.PI*2,(Math.random()-.5)*.35,true),12000);
   if(cfg.randomJump) every(()=>{bot.setControlState('jump',true);setTimeout(()=>{try{bot.setControlState('jump',false);}catch(_){}},180);},30000);
-  if(cfg.circleWalk) {
+  if(cfg.circleWalk && state.move) {
     let angle=0,last=0;
     every(()=>{if(!bot.entity||Date.now()-last<4000)return;last=Date.now();const p=bot.entity.position;const x=Math.floor(p.x+Math.cos(angle)*cfg.circleRadius),z=Math.floor(p.z+Math.sin(angle)*cfg.circleRadius);angle+=Math.PI/4;bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(x,Math.floor(p.y),z,1));},5000);
   }
-  if(cfg.spawnX!==null&&cfg.spawnY!==null&&cfg.spawnZ!==null) {
+  if(cfg.spawnX!==null&&cfg.spawnY!==null&&cfg.spawnZ!==null&&state.move) {
     bot.pathfinder.setMovements(state.move);
     bot.pathfinder.setGoal(new goals.GoalNear(cfg.spawnX,cfg.spawnY,cfg.spawnZ,2));
   }
@@ -152,6 +152,7 @@ function attackNearbyMob(bot) {
 }
 async function autoEat(bot) {
   if(!bot||!bot.entity||bot.food>=17||bot._aiEating) return;
+  if(!state.mcData) return;
   const food=bot.inventory.items().find(i=>state.mcData.itemsByName[i.name]&&state.mcData.itemsByName[i.name].foodPoints);
   if(!food) return;
   bot._aiEating=true;
@@ -234,6 +235,7 @@ async function executeBrainTool(name,args) {
   if(name==='move_bot_near') {
     const player=bot.players[String(args.player||'')];
     if(!player||!player.entity||!player.entity.position) throw new Error('That player is not currently visible/online.');
+    if(!state.move) throw new Error('Pathfinding data is unavailable for this Minecraft version.');
     bot.pathfinder.setMovements(state.move);
     bot.pathfinder.setGoal(new goals.GoalNear(Math.floor(player.entity.position.x),Math.floor(player.entity.position.y),Math.floor(player.entity.position.z),Math.max(2,Math.min(8,Number(args.distance)||3))));
     return {movingNear:args.player};
