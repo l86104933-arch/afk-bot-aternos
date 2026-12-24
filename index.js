@@ -255,13 +255,15 @@ async function executeBrainTool(name,args) {
   if(name==='send_server_message') {
     const msg=String(args.message||'').replace(/[\r\n§]/g,' ').trim().slice(0,180);
     if(!msg) throw new Error('Message is empty.');
-    sendChat(msg); return {sent:true,message:msg};
+    if(!sendChat(msg)) throw new Error('Minecraft chat send failed.');
+    return {sent:true,message:msg};
   }
   if(name==='run_safe_server_command') {
     const commands={'list':'/list','time day':'/time set day','time night':'/time set night','weather clear':'/weather clear','weather rain':'/weather rain'};
     const command=commands[args.command];
     if(!command) throw new Error('Command is not in the safe allowlist.');
-    sendChat(command);return {sent:true,command};
+    if(!sendChat(command)) throw new Error('Minecraft command send failed.');
+    return {sent:true,command};
   }
   if(name==='move_bot_near') {
     const player=bot.players[String(args.player||'')];
@@ -320,7 +322,8 @@ app.post('/api/admin/command',requireAdmin,(req,res)=>{
   const outgoing=allowed[command.toLowerCase()];
   if(!outgoing)return res.status(400).json({error:'Allowed: list, time day/night, weather clear/rain.'});
   if(!state.connected)return res.status(503).json({error:'Bot offline'});
-  sendChat(outgoing);record('INFO','Admin allowlisted command: '+command);res.json({ok:true,sent:outgoing});
+  if(!sendChat(outgoing))return res.status(503).json({error:'Command could not be sent'});
+  record('INFO','Admin allowlisted command: '+command);res.json({ok:true,sent:outgoing});
 });
 app.get('/api/admin/errors',requireAdmin,(_req,res)=>res.json({errors:state.errors.slice(-100)}));
 app.post('/api/admin/server-logs',requireAdmin,(req,res)=>{
