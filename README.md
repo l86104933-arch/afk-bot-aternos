@@ -35,6 +35,7 @@ Authorization: Bearer YOUR_ADMIN_API_TOKEN
 - GET /api/admin/status: live state, errors, events and chat.
 - GET /api/admin/errors: recent errors.
 - GET /api/admin/chat: recent player chat.
+- POST /api/admin/server-logs: ingest authorized server log lines as JSON `{"lines":["...","..."]}`. The AI can then inspect these logs with its `get_server_logs` tool.
 - POST /api/admin/brain: JSON {"prompt":"Check bot health, diagnose recent errors and report what you find."}
 - POST /api/admin/command: JSON {"command":"time day"}; allowlist: list, time day/night, weather clear/rain.
 
