@@ -91,7 +91,7 @@ function createBot() {
       state.connected=true;state.lastSpawnAt=new Date().toISOString();state.reconnectAttempts=0;
       try { state.mcData=minecraftData(bot.version); state.move=new Movements(bot,state.mcData); }
       catch(e) { state.mcData=null; state.move=null; record('WARN','This Mineflayer/minecraft-data release does not recognize '+bot.version+'; pathfinding and auto-eat are disabled. Update minecraft-data to enable them.'); }
-      state.move.allowSprinting=true;
+      if(state.move) state.move.allowSprinting=true;
       record('INFO','Spawned: '+bot.username+' | MC '+bot.version+' | '+bot.game.gameMode);
       void discord('🟢 Bot connected to '+cfg.host+':'+cfg.port);
       startModules(bot);
