@@ -14,7 +14,7 @@ const cfg = {
   aiKey: env.OPENAI_API_KEY || '', aiModel: env.OPENAI_MODEL || 'gpt-4o-mini',
   geminiKey: env.GEMINI_API_KEY || '', geminiModel: env.GEMINI_MODEL || 'gemini-2.5-flash',
   deepseekKey: env.DEEPSEEK_API_KEY || '', deepseekModel: env.DEEPSEEK_MODEL || 'deepseek-chat',
-  aiProvider: env.AI_PROVIDER || 'auto',
+  aiProvider: String(env.AI_PROVIDER || 'auto').toLowerCase(),
   adminToken: env.ADMIN_API_TOKEN || '', discordWebhook: env.DISCORD_WEBHOOK_URL || '',
   antiAfk: env.ANTI_AFK !== 'false', sneak: env.ANTI_AFK_SNEAK === 'true',
   circleWalk: env.CIRCLE_WALK === 'true', circleRadius: Number(env.CIRCLE_RADIUS || 3),
@@ -24,14 +24,17 @@ const cfg = {
   autoEat: env.AUTO_EAT === 'true', bedSleep: env.BED_SLEEP === 'true',
   chatRepeat: env.CHAT_REPEAT === 'true', chatRepeatMs: Number(env.CHAT_REPEAT_MS || 300000),
   chatMessages: (env.CHAT_MESSAGES || '').split('|').map(x => x.trim()).filter(Boolean),
-  spawnX: env.SPAWN_X === undefined ? null : Number(env.SPAWN_X),
-  spawnY: env.SPAWN_Y === undefined ? null : Number(env.SPAWN_Y),
-  spawnZ: env.SPAWN_Z === undefined ? null : Number(env.SPAWN_Z)
+  spawnX: env.SPAWN_X == null || String(env.SPAWN_X).trim() === '' ? null : Number(env.SPAWN_X),
+  spawnY: env.SPAWN_Y == null || String(env.SPAWN_Y).trim() === '' ? null : Number(env.SPAWN_Y),
+  spawnZ: env.SPAWN_Z == null || String(env.SPAWN_Z).trim() === '' ? null : Number(env.SPAWN_Z)
 };
 const missing = ['MC_HOST','MC_PORT','BOT_USERNAME'].filter(k => !env[k]);
 if (missing.length) { console.error('[CONFIG] Missing: ' + missing.join(', ')); process.exit(1); }
 if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) { console.error('[CONFIG] MC_PORT invalid'); process.exit(1); }
 if (!Number.isFinite(cfg.circleRadius) || cfg.circleRadius < 1 || cfg.circleRadius > 12) { console.error('[CONFIG] CIRCLE_RADIUS must be 1-12'); process.exit(1); }
+if (!['auto','openai','gemini','deepseek'].includes(cfg.aiProvider)) { console.error('[CONFIG] AI_PROVIDER must be auto, openai, gemini, or deepseek'); process.exit(1); }
+const spawnValues = [cfg.spawnX,cfg.spawnY,cfg.spawnZ];
+if (spawnValues.some(v => v !== null) && (spawnValues.some(v => v === null) || spawnValues.some(v => !Number.isFinite(v)))) { console.error('[CONFIG] Set all of SPAWN_X, SPAWN_Y, SPAWN_Z to finite numbers, or leave all blank'); process.exit(1); }
 
 const app = express();
 app.disable('x-powered-by');
@@ -42,6 +45,13 @@ const state = {
   move:null, intervals:new Set(), shuttingDown:false, reconnectTimer:null,
   aiCooldowns:new Map(), aiBusy:new Set(), lastChatMessage:null, discordLastAt:0, serverLogs:[]
 };
+const HOSTILE_MOBS = new Set(['zombie','husk','drowned','skeleton','stray','spider','cave_spider','creeper','witch','pillager','vindicator','evoker','ravager','phantom','slime','magma_cube','blaze','ghast','hoglin','piglin_brute','zoglin','warden','silverfish','endermite']);
+function hasAIProviderKey() {
+  if (cfg.aiProvider === 'openai') return Boolean(cfg.aiKey);
+  if (cfg.aiProvider === 'gemini') return Boolean(cfg.geminiKey);
+  if (cfg.aiProvider === 'deepseek') return Boolean(cfg.deepseekKey);
+  return Boolean(cfg.aiKey || cfg.geminiKey || cfg.deepseekKey);
+}
 function record(level,message,meta={}) {
   const entry={time:new Date().toISOString(),level,message:String(message).slice(0,1000),...meta};
   console.log('['+entry.time+'] ['+level+'] '+entry.message);
@@ -146,19 +156,19 @@ function startModules(bot) {
 }
 function avoidNearby(bot) {
   if(!bot.entity) return;
-  const threats=Object.values(bot.entities).filter(e=>e.position&&(e.type==='mob'||(e.type==='player'&&e.username!==bot.username))&&bot.entity.position.distanceTo(e.position)<4);
+  const threats=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&HOSTILE_MOBS.has(e.name)&&bot.entity.position.distanceTo(e.position)<4);
   if(threats.length){bot.setControlState('back',true);setTimeout(()=>{try{bot.setControlState('back',false);}catch(_){}},450);}
 }
 async function attackNearbyMob(bot) {
   if(!bot.entity || bot._smartCombatBusy || bot.health<=0) return;
-  const hostile=new Set(['zombie','husk','drowned','skeleton','stray','spider','cave_spider','creeper','witch','pillager','vindicator','evoker','ravager','phantom','slime','magma_cube','blaze','ghast','hoglin','piglin_brute','zoglin','warden','silverfish','endermite']);
-  const target=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&hostile.has(e.name)&&bot.entity.position.distanceTo(e.position)<5).sort((a,b)=>bot.entity.position.distanceTo(a.position)-bot.entity.position.distanceTo(b.position))[0];
+  const target=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&HOSTILE_MOBS.has(e.name)&&bot.entity.position.distanceTo(e.position)<5).sort((a,b)=>bot.entity.position.distanceTo(a.position)-bot.entity.position.distanceTo(b.position))[0];
   if(!target) return; bot._smartCombatBusy=true;
   try {
     const d=bot.entity.position.distanceTo(target.position);
+    if(target.name==='creeper'&&d<6){bot.setControlState('back',true);await new Promise(r=>setTimeout(r,650));bot.setControlState('back',false);return;}
     if(cfg.smartCombat&&bot.health<9&&d<3){bot.setControlState('back',true);await new Promise(r=>setTimeout(r,450));bot.setControlState('back',false);return;}
     if(d>3.2&&state.move){bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(Math.floor(target.position.x),Math.floor(target.position.y),Math.floor(target.position.z),2));}
-    const weapon=bot.inventory.items().filter(i=>/sword|axe/.test(i.name)).sort((a,b)=>combatItemScore(b.name)-combatItemScore(a.name))[0];
+    const weapon=bot.inventory.items().filter(i=>/(?:_sword|_axe)$/.test(i.name)).sort((a,b)=>combatItemScore(b.name)-combatItemScore(a.name))[0];
     if(weapon&&(!bot.heldItem||bot.heldItem.name!==weapon.name)) await bot.equip(weapon,'hand');
     if(cfg.smartCombat&&d<4&&target.name!=='creeper'){const yaw=Math.atan2(target.position.z-bot.entity.position.z,target.position.x-bot.entity.position.x)-Math.PI/2;await bot.look(yaw,0.05,true);bot.setControlState('sprint',cfg.combatStyle==='aggressive'||(cfg.combatStyle==='adaptive'&&bot.health>=12));}
     if(d<3.5) bot.attack(target);
@@ -198,7 +208,8 @@ function handlePlayerChat(username,message) {
   if(lower.startsWith('!ai ')) void askPlayerAI(username,message.slice(4));
 }
 async function askPlayerAI(username,question) {
-  if(!cfg.aiKey&&!cfg.geminiKey&&!cfg.deepseekKey){sendChat(username+': AI is not configured yet.');return;}
+  if(!hasAIProviderKey()){sendChat(username+': AI provider key missing for '+cfg.aiProvider+'.');return;}
+  if(!String(question||'').trim()){sendChat(username+': Please add a question after !ai.');return;}
   const last=state.aiCooldowns.get(username)||0;
   if(Date.now()-last<12000){sendChat(username+': please wait a little before asking again.');return;}
   state.aiCooldowns.set(username,Date.now());
@@ -268,7 +279,7 @@ async function executeBrainTool(name,args) {
   throw new Error('Unknown AI tool: '+name);
 }
 async function runAdminBrain(request) {
-  if(!cfg.aiKey&&!cfg.geminiKey&&!cfg.deepseekKey) throw new Error('Configure at least one AI provider API key.');
+  if(!hasAIProviderKey()) throw new Error('Configure the API key selected by AI_PROVIDER='+cfg.aiProvider+'.');
   const userPrompt=String(request||'').trim().slice(0,1500);
   if(!userPrompt) throw new Error('Prompt is required.');
   const messages=[
@@ -331,5 +342,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v3.1 starting; model='+cfg.aiModel+'; AI='+((cfg.aiKey||cfg.geminiKey||cfg.deepseekKey)?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v3.2 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
 createBot();
