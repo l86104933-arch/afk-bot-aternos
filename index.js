@@ -8,15 +8,19 @@ const crypto = require('crypto');
 
 const env = process.env;
 const cfg = {
-  host: env.MC_HOST, port: Number(env.MC_PORT), version: env.MC_VERSION || false,
+  host: env.MC_HOST || 'ayushop.aternos.me', port: Number(env.MC_PORT || 58107), version: env.MC_VERSION || '1.21.11',
   username: env.BOT_USERNAME, auth: env.MC_AUTH || 'offline',
   loginPassword: env.MC_AUTH_PASSWORD || '',
   aiKey: env.OPENAI_API_KEY || '', aiModel: env.OPENAI_MODEL || 'gpt-4o-mini',
+  geminiKey: env.GEMINI_API_KEY || '', geminiModel: env.GEMINI_MODEL || 'gemini-2.5-flash',
+  deepseekKey: env.DEEPSEEK_API_KEY || '', deepseekModel: env.DEEPSEEK_MODEL || 'deepseek-chat',
+  aiProvider: env.AI_PROVIDER || 'auto',
   adminToken: env.ADMIN_API_TOKEN || '', discordWebhook: env.DISCORD_WEBHOOK_URL || '',
   antiAfk: env.ANTI_AFK !== 'false', sneak: env.ANTI_AFK_SNEAK === 'true',
   circleWalk: env.CIRCLE_WALK === 'true', circleRadius: Number(env.CIRCLE_RADIUS || 3),
   randomJump: env.RANDOM_JUMP === 'true', lookAround: env.LOOK_AROUND !== 'false',
   avoidMobs: env.AVOID_MOBS === 'true', combat: env.AUTO_ATTACK_MOBS === 'true',
+  smartCombat: env.SMART_COMBAT !== 'false', combatStyle: env.COMBAT_STYLE || 'adaptive',
   autoEat: env.AUTO_EAT === 'true', bedSleep: env.BED_SLEEP === 'true',
   chatRepeat: env.CHAT_REPEAT === 'true', chatRepeatMs: Number(env.CHAT_REPEAT_MS || 300000),
   chatMessages: (env.CHAT_MESSAGES || '').split('|').map(x => x.trim()).filter(Boolean),
@@ -195,14 +199,19 @@ async function askPlayerAI(username,question) {
   } catch(e){record('ERROR','Player AI failed: '+e.message);sendChat(username+': AI thoda busy hai, baad mein try karo.');}
 }
 async function callModel(messages,tools) {
-  const response=await fetch('https://api.openai.com/v1/chat/completions',{
-    method:'POST',headers:{Authorization:'Bearer '+cfg.aiKey,'Content-Type':'application/json'},
-    body:JSON.stringify({model:cfg.aiModel,messages, ...(tools.length?{tools,tool_choice:'auto'}:{}),max_tokens:700,temperature:.35}),
-    signal:AbortSignal.timeout(35000)
-  });
-  const data=await response.json();
-  if(!response.ok) throw new Error((data.error&&data.error.message)||('OpenAI HTTP '+response.status));
-  return data.choices&&data.choices[0]&&data.choices[0].message;
+  const providers=[];
+  if((cfg.aiProvider==='auto'||cfg.aiProvider==='openai')&&cfg.aiKey) providers.push({name:'openai',url:'https://api.openai.com/v1/chat/completions',key:cfg.aiKey,model:cfg.aiModel});
+  if((cfg.aiProvider==='auto'||cfg.aiProvider==='deepseek')&&cfg.deepseekKey) providers.push({name:'deepseek',url:'https://api.deepseek.com/chat/completions',key:cfg.deepseekKey,model:cfg.deepseekModel});
+  if((cfg.aiProvider==='auto'||cfg.aiProvider==='gemini')&&cfg.geminiKey) providers.push({name:'gemini',url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',key:cfg.geminiKey,model:cfg.geminiModel});
+  if(!providers.length) throw new Error('Configure at least one AI provider API key.');
+  let lastError;
+  for(const p of providers) { try {
+    const response=await fetch(p.url,{method:'POST',headers:{Authorization:'Bearer '+p.key,'Content-Type':'application/json'},body:JSON.stringify({model:p.model,messages,...(tools.length?{tools,tool_choice:'auto'}:{}),max_tokens:700,temperature:.35}),signal:AbortSignal.timeout(35000)});
+    const data=await response.json(); if(!response.ok) throw new Error((data.error&&data.error.message)||p.name+' HTTP '+response.status);
+    const msg=data.choices&&data.choices[0]&&data.choices[0].message; if(!msg) throw new Error(p.name+' returned no message');
+    state.lastAIProvider=p.name; return msg;
+  } catch(e) { lastError=e; record('WARN',p.name+' provider failed: '+e.message); } }
+  throw lastError||new Error('All AI providers failed.');
 }
 const brainTools=[
   {type:'function',function:{name:'get_game_status',description:'Read the live Minecraft bot, health, position, world, weather, players, nearby entities and inventory.',parameters:{type:'object',properties:{},additionalProperties:false}}},
