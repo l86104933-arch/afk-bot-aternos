@@ -36,7 +36,7 @@ const state = {
   connected:false, startedAt:Date.now(), lastSpawnAt:null, lastDisconnect:null,
   reconnectAttempts:0, errors:[], events:[], chat:[], bot:null, mcData:null,
   move:null, intervals:new Set(), shuttingDown:false, reconnectTimer:null,
-  aiCooldowns:new Map(), aiBusy:new Set(), lastChatMessage:null, discordLastAt:0
+  aiCooldowns:new Map(), aiBusy:new Set(), lastChatMessage:null, discordLastAt:0, serverLogs:[]
 };
 function record(level,message,meta={}) {
   const entry={time:new Date().toISOString(),level,message:String(message).slice(0,1000),...meta};
@@ -95,8 +95,8 @@ function createBot() {
     bot.on('messagestr',msg=>{
       const m=String(msg).toLowerCase();
       if(loginDone||!cfg.loginPassword) return;
-      if(/\/login|please login|please log in/.test(m)) {loginDone=true;sendChat('/login '+cfg.loginPassword);record('INFO','Configured login command sent');}
-      else if(/\/register|please register/.test(m)) {loginDone=true;sendChat('/register '+cfg.loginPassword+' '+cfg.loginPassword);record('INFO','Configured registration command sent');}
+      if(/\/login|please login|please log in/.test(m)) {loginDone=true;try{bot.chat('/login '+cfg.loginPassword);}catch(e){record('ERROR','Login command failed: '+e.message);}record('INFO','Configured login command sent');}
+      else if(/\/register|please register/.test(m)) {loginDone=true;try{bot.chat('/register '+cfg.loginPassword+' '+cfg.loginPassword);}catch(e){record('ERROR','Register command failed: '+e.message);}record('INFO','Configured registration command sent');}
     });
     bot.on('chat',(username,message)=>{
       if(!username||username===bot.username) return;
@@ -148,7 +148,7 @@ function avoidNearby(bot) {
 function attackNearbyMob(bot) {
   if(!bot.entity) return;
   const target=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&bot.entity.position.distanceTo(e.position)<3.5).sort((a,b)=>bot.entity.position.distanceTo(a.position)-bot.entity.position.distanceTo(b.position))[0];
-  if(target) bot.attack(target).catch(e=>record('WARN','Mob attack failed: '+e.message));
+  if(target) { try { bot.attack(target); } catch(e) { record('WARN','Mob attack failed: '+e.message); } }
 }
 async function autoEat(bot) {
   if(!bot||!bot.entity||bot.food>=17||bot._aiEating) return;
@@ -210,6 +210,7 @@ const brainTools=[
   {type:'function',function:{name:'move_bot_near',description:'Move the bot near a visible online player, within a short distance.',parameters:{type:'object',properties:{player:{type:'string'},distance:{type:'integer',minimum:2,maximum:8}},required:['player','distance'],additionalProperties:false}}},
   {type:'function',function:{name:'get_recent_errors',description:'Read recent bot errors and warnings.',parameters:{type:'object',properties:{},additionalProperties:false}}},
   {type:'function',function:{name:'get_recent_events',description:'Read recent bot events for diagnosis.',parameters:{type:'object',properties:{},additionalProperties:false}}},
+  {type:'function',function:{name:'get_server_logs',description:'Read server log lines that an authorized log forwarder has posted to this bot.',parameters:{type:'object',properties:{},additionalProperties:false}}},
   {type:'function',function:{name:'inspect_block',description:'Read a nearby block by relative offset from bot position.',parameters:{type:'object',properties:{x:{type:'integer',minimum:-8,maximum:8},y:{type:'integer',minimum:-5,maximum:5},z:{type:'integer',minimum:-8,maximum:8}},required:['x','y','z'],additionalProperties:false}}}
 ];
 async function executeBrainTool(name,args) {
@@ -217,6 +218,7 @@ async function executeBrainTool(name,args) {
   if(name==='get_game_status') return gameSnapshot();
   if(name==='get_recent_errors') return state.errors.slice(-60);
   if(name==='get_recent_events') return state.events.slice(-80);
+  if(name==='get_server_logs') return state.serverLogs.slice(-120);
   if(!bot||!state.connected) throw new Error('Minecraft bot is not connected.');
   if(name==='send_server_message') {
     const msg=String(args.message||'').replace(/[\r\n§]/g,' ').trim().slice(0,180);
@@ -288,6 +290,13 @@ app.post('/api/admin/command',requireAdmin,(req,res)=>{
   sendChat(outgoing);record('INFO','Admin allowlisted command: '+command);res.json({ok:true,sent:outgoing});
 });
 app.get('/api/admin/errors',requireAdmin,(_req,res)=>res.json({errors:state.errors.slice(-100)}));
+app.post('/api/admin/server-logs',requireAdmin,(req,res)=>{
+  const incoming=Array.isArray(req.body&&req.body.lines)?req.body.lines:[];
+  const lines=incoming.slice(-100).map(x=>String(x).slice(0,1000));
+  for(const line of lines) state.serverLogs.push({time:new Date().toISOString(),line});
+  if(state.serverLogs.length>500) state.serverLogs.splice(0,state.serverLogs.length-500);
+  res.json({ok:true,accepted:lines.length,total:state.serverLogs.length});
+});
 app.get('/api/admin/chat',requireAdmin,(_req,res)=>res.json({chat:state.chat.slice(-100)}));
 const server=app.listen(Number(env.PORT||3000),'0.0.0.0',()=>record('INFO','HTTP dashboard listening on '+(env.PORT||3000)));
 function shutdown(signal) {
