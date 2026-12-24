@@ -1,42 +1,55 @@
-# 🤖 Aternos 24/7 Hosting Bot
+# AYUSH SMP AI Admin Bot v3
 
-A Minecraft bot that helps keep an Aternos server online 24/7 by automatically joining it using a Mineflayer-based bot. Perfect for SMPs or small multiplayer servers that shut down when no players are online.
+Mineflayer bot with reconnect handling, optional anti-AFK movement, OpenAI-powered chat, health endpoint, and a token-protected admin API.
 
----
+## Railway deployment
 
-## ✨ Features
-*   ✅ **Auto-Connect**: Automatically joins your server.
-*   ✅ **Infinite Uptime**: Prevents AFK kicks and server shutdowns.
-*   ✅ **Smart Reconnect**: Automatically reconnects if the internet drops or server restarts.
-*   ✅ **Render-Ready**: Includes "Self-Ping" to run 24/7 for FREE on Render.com.
-*   ✅ **Plugin Support**: Compatible with Paper/Spigot/Bukkit (auto-auth included).
+1. Create a Railway project and deploy this GitHub repository from branch feature/ai-admin-railway.
+2. Add the environment variables below in Railway -> service -> Variables.
+3. Deploy. Railway uses npm install and npm start.
+4. Open the generated Railway domain. The /health endpoint shows connection state.
 
----
+## Required variables
 
-## 🛠️ Requirements
-*   **GitHub Account**
-*   **Aternos Server**
-*   **Render Account** (for 24/7 hosting)
-*   **Common Sense!** 🧠        
+- MC_HOST: current Aternos Java host.
+- MC_PORT: current Java port shown by Aternos.
+- BOT_USERNAME: Minecraft username for the bot.
+- ADMIN_API_TOKEN: long random secret for admin API.
 
----
+## Optional variables
 
+- MC_AUTH: offline for offline-mode accounts.
+- MC_AUTH_PASSWORD: only if your server login plugin requires it. Use a new password and never commit it.
+- MC_VERSION: leave blank for protocol auto-detection.
+- OPENAI_API_KEY: OpenAI API key for !ai questions. Store only in Railway Variables.
+- OPENAI_MODEL: defaults to gpt-4o-mini.
+- ANTI_AFK: set false to disable movement.
+- PORT: Railway provides this automatically.
 
-## ⚙️ Usage
-*   **Start**: Just turn on your Aternos server. The bot will join automatically.
-*   **Status**: Visit the Render URL to see a status dashboard.
-*   **Chat**: The bot logs chat to the console.
+## Minecraft chat
 
----
+- !ai <question>: ask AI; 15-second per-player cooldown.
+- !bot help
+- !bot status
 
-## ⚠️ Disclaimer
-This project is not affiliated with Aternos, Mojang, or Microsoft. Use at your own risk. Misuse may violate platform terms of service. This bot does not bypass Aternos queue limits; it only keeps the server active once it is online.
+## Admin API
 
----
+Admin actions are not authorized by Minecraft username. Offline-mode servers allow username impersonation, so username-based admin checks are unsafe.
 
-## ❤️ Credits
-* DbGaming (Discord: DB 12 ARMY) — Original creator & idea. (The GOAT 🐐)
-* Mr.Juice (Discord: Mr.Juice3046) — Updates, Guide, & Maintenance.
-* Edited By DB GAMING 420.
+Send HTTPS requests to your Railway domain:
+- POST /api/admin/command
+- Header: Authorization: Bearer <ADMIN_API_TOKEN>
+- JSON body: {"command":"time day"}
 
-**License**: MIT License
+Allowed commands: time day, weather clear, list, and say <message>. Arbitrary commands are blocked. The bot needs relevant server permission/OP.
+
+GET /api/errors with the same token returns this bot process's recent errors. GET /health is public.
+
+## Important
+
+- The bot can report its own runtime/connection errors. It cannot read Aternos console logs unless an authorized log source is separately connected.
+- Start Aternos normally first. This bot does not bypass queues, hosting limits, or platform restrictions.
+- The bot uses one player slot.
+- Offline-mode username authentication is not secure.
+- Rotate any Minecraft login password or Discord webhook previously committed in repository history. Deleting a file from the latest commit does not erase old Git history.
+- Never commit .env, API keys, passwords, or admin tokens.
