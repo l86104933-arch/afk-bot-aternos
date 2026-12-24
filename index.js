@@ -198,7 +198,7 @@ function handlePlayerChat(username,message) {
   if(lower.startsWith('!ai ')) void askPlayerAI(username,message.slice(4));
 }
 async function askPlayerAI(username,question) {
-  if(!cfg.aiKey){sendChat(username+': AI is not configured yet.');return;}
+  if(!cfg.aiKey&&!cfg.geminiKey&&!cfg.deepseekKey){sendChat(username+': AI is not configured yet.');return;}
   const last=state.aiCooldowns.get(username)||0;
   if(Date.now()-last<12000){sendChat(username+': please wait a little before asking again.');return;}
   state.aiCooldowns.set(username,Date.now());
@@ -206,7 +206,7 @@ async function askPlayerAI(username,question) {
   const prompt='Player '+username+' asks: '+question.slice(0,500)+'\\nCurrent game state: '+JSON.stringify({connected:snap.connected,position:snap.position,health:snap.health,food:snap.food,players:snap.players,nearbyEntities:snap.nearbyEntities});
   try {
     const answer=await callModel([{role:'system',content:'You are the friendly AI companion of a Minecraft survival server. You understand Minecraft mechanics and the supplied live game state. Reply in the player language, often simple Hinglish. Keep it concise for in-game chat. This is a player chat, so do not issue admin commands or pretend to act.'},{role:'user',content:prompt}],[]);
-    sendChat(String(answer).slice(0,220));
+    sendChat(String(answer&&answer.content||'AI response unavailable.').slice(0,220));
   } catch(e){record('ERROR','Player AI failed: '+e.message);sendChat(username+': AI thoda busy hai, baad mein try karo.');}
 }
 async function callModel(messages,tools) {
@@ -268,7 +268,7 @@ async function executeBrainTool(name,args) {
   throw new Error('Unknown AI tool: '+name);
 }
 async function runAdminBrain(request) {
-  if(!cfg.aiKey) throw new Error('OPENAI_API_KEY is not configured.');
+  if(!cfg.aiKey&&!cfg.geminiKey&&!cfg.deepseekKey) throw new Error('Configure at least one AI provider API key.');
   const userPrompt=String(request||'').trim().slice(0,1500);
   if(!userPrompt) throw new Error('Prompt is required.');
   const messages=[
@@ -331,5 +331,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v3.1 starting; model='+cfg.aiModel+'; AI='+(cfg.aiKey?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v3.1 starting; model='+cfg.aiModel+'; AI='+((cfg.aiKey||cfg.geminiKey||cfg.deepseekKey)?'enabled':'disabled'));
 createBot();
