@@ -149,11 +149,22 @@ function avoidNearby(bot) {
   const threats=Object.values(bot.entities).filter(e=>e.position&&(e.type==='mob'||(e.type==='player'&&e.username!==bot.username))&&bot.entity.position.distanceTo(e.position)<4);
   if(threats.length){bot.setControlState('back',true);setTimeout(()=>{try{bot.setControlState('back',false);}catch(_){}},450);}
 }
-function attackNearbyMob(bot) {
-  if(!bot.entity) return;
-  const target=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&bot.entity.position.distanceTo(e.position)<3.5).sort((a,b)=>bot.entity.position.distanceTo(a.position)-bot.entity.position.distanceTo(b.position))[0];
-  if(target) { try { bot.attack(target); } catch(e) { record('WARN','Mob attack failed: '+e.message); } }
+async function attackNearbyMob(bot) {
+  if(!bot.entity || bot._smartCombatBusy || bot.health<=0) return;
+  const hostile=new Set(['zombie','husk','drowned','skeleton','stray','spider','cave_spider','creeper','witch','pillager','vindicator','evoker','ravager','phantom','slime','magma_cube','blaze','ghast','hoglin','piglin_brute','zoglin','warden','silverfish','endermite']);
+  const target=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&hostile.has(e.name)&&bot.entity.position.distanceTo(e.position)<5).sort((a,b)=>bot.entity.position.distanceTo(a.position)-bot.entity.position.distanceTo(b.position))[0];
+  if(!target) return; bot._smartCombatBusy=true;
+  try {
+    const d=bot.entity.position.distanceTo(target.position);
+    if(cfg.smartCombat&&bot.health<9&&d<3){bot.setControlState('back',true);await new Promise(r=>setTimeout(r,450));bot.setControlState('back',false);return;}
+    if(d>3.2&&state.move){bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(Math.floor(target.position.x),Math.floor(target.position.y),Math.floor(target.position.z),2));}
+    const weapon=bot.inventory.items().filter(i=>/sword|axe/.test(i.name)).sort((a,b)=>combatItemScore(b.name)-combatItemScore(a.name))[0];
+    if(weapon&&(!bot.heldItem||bot.heldItem.name!==weapon.name)) await bot.equip(weapon,'hand');
+    if(cfg.smartCombat&&d<4&&target.name!=='creeper'){const yaw=Math.atan2(target.position.z-bot.entity.position.z,target.position.x-bot.entity.position.x)-Math.PI/2;await bot.look(yaw,0.05,true);bot.setControlState('sprint',cfg.combatStyle==='aggressive'||(cfg.combatStyle==='adaptive'&&bot.health>=12));}
+    if(d<3.5) bot.attack(target);
+  }catch(e){record('WARN','Adaptive combat failed: '+e.message);}finally{bot.setControlState('sprint',false);bot._smartCombatBusy=false;}
 }
+function combatItemScore(n){return n.includes('netherite')?6:n.includes('diamond')?5:n.includes('iron')?4:n.includes('stone')?3:n.includes('golden')?2:n.includes('wooden')?1:0;}
 async function autoEat(bot) {
   if(!bot||!bot.entity||bot.food>=17||bot._aiEating) return;
   if(!state.mcData) return;
