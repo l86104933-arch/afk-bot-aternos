@@ -1,42 +1,31 @@
-# 🤖 Aternos 24/7 Hosting Bot
+# AYUSH SMP Secret AI Minecraft Bot
 
-A Minecraft bot that helps keep an Aternos server online 24/7 by automatically joining it using a Mineflayer-based bot. Perfect for SMPs or small multiplayer servers that shut down when no players are online.
+Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adaptive hostile-mob combat, multi-provider AI routing, diagnostics and Discord alerts.
 
----
+## Server
+- Host: ayushop.aternos.me
+- Java port: 58107 (Aternos may change this; verify after server start)
+- Minecraft: 1.21.11
+- Deploy branch: feature/ai-admin-railway
 
-## ✨ Features
-*   ✅ **Auto-Connect**: Automatically joins your server.
-*   ✅ **Infinite Uptime**: Prevents AFK kicks and server shutdowns.
-*   ✅ **Smart Reconnect**: Automatically reconnects if the internet drops or server restarts.
-*   ✅ **Render-Ready**: Includes "Self-Ping" to run 24/7 for FREE on Render.com.
-*   ✅ **Plugin Support**: Compatible with Paper/Spigot/Bukkit (auto-auth included).
+## Features
+- Exponential auto-reconnect; no periodic leave/rejoin cycle.
+- Anti-AFK, look-around, optional sneak/jump and pathfinder movement.
+- Optional mob avoidance; adaptive hostile combat with target filtering, best available sword/axe selection, approach and low-health retreat.
+- Auto-eat, bed-sleep, auto-login/register, optional repeating chat and Discord connection/error alerts.
+- AI chat companion and secured admin diagnostics brain.
+- OpenAI, Gemini and DeepSeek provider routing. AI_PROVIDER=auto tries whichever API keys are configured. This is provider fallback/routing, not a single fused model or shared training.
+- Live game awareness: position, health, hunger, dimension, weather, nearby entities, players and inventory.
 
----
+## Railway Variables
+Set MC_HOST=ayushop.aternos.me, MC_PORT=58107, MC_VERSION=1.21.11, BOT_USERNAME and a long random ADMIN_API_TOKEN.
+Add one or more AI keys: OPENAI_API_KEY, GEMINI_API_KEY, DEEPSEEK_API_KEY. API usage may cost money separately.
+Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for alerts. Keep all secrets only in Railway Variables.
 
-## 🛠️ Requirements
-*   **GitHub Account**
-*   **Aternos Server**
-*   **Render Account** (for 24/7 hosting)
-*   **Common Sense!** 🧠        
-
----
-
-
-## ⚙️ Usage
-*   **Start**: Just turn on your Aternos server. The bot will join automatically.
-*   **Status**: Visit the Render URL to see a status dashboard.
-*   **Chat**: The bot logs chat to the console.
-
----
-
-## ⚠️ Disclaimer
-This project is not affiliated with Aternos, Mojang, or Microsoft. Use at your own risk. Misuse may violate platform terms of service. This bot does not bypass Aternos queue limits; it only keeps the server active once it is online.
-
----
-
-## ❤️ Credits
-* DbGaming (Discord: DB 12 ARMY) — Original creator & idea. (The GOAT 🐐)
-* Mr.Juice (Discord: Mr.Juice3046) — Updates, Guide, & Maintenance.
-* Edited By DB GAMING 420.
-
-**License**: MIT License
+## Important limits
+- Combat is a rules-based Mineflayer controller, not a human pro-player. It does not yet train itself from YouTube or browse/store tutorials automatically.
+- Test combat in a safe area. Mineflayer and server version support can affect movement and combat.
+- Aternos ports may change; automated clients can be disconnected and uptime is not guaranteed.
+- No arbitrary shell, OP, ban, kick, permission, file or destructive commands.
+- Aternos console logs are not available automatically; a separately authorized log forwarder is required.
+- Rotate credentials ever exposed in old Git history.

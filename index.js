@@ -1,900 +1,335 @@
+'use strict';
+
 const mineflayer = require('mineflayer');
 const { Movements, pathfinder, goals } = require('mineflayer-pathfinder');
-const { GoalBlock } = goals;
-const config = require('./settings.json');
+const minecraftData = require('minecraft-data');
 const express = require('express');
-const http = require('http');
+const crypto = require('crypto');
 
-// ============================================================
-// EXPRESS SERVER - Keep Render/Aternos alive
-// ============================================================
-const app = express();
-const PORT = process.env.PORT || 5000;
-
-// Bot state tracking
-let botState = {
-  connected: false,
-  lastActivity: Date.now(),
-  reconnectAttempts: 0,
-  startTime: Date.now(),
-  errors: []
+const env = process.env;
+const cfg = {
+  host: env.MC_HOST || 'ayushop.aternos.me', port: Number(env.MC_PORT || 58107), version: env.MC_VERSION || '1.21.11',
+  username: env.BOT_USERNAME, auth: env.MC_AUTH || 'offline',
+  loginPassword: env.MC_AUTH_PASSWORD || '',
+  aiKey: env.OPENAI_API_KEY || '', aiModel: env.OPENAI_MODEL || 'gpt-4o-mini',
+  geminiKey: env.GEMINI_API_KEY || '', geminiModel: env.GEMINI_MODEL || 'gemini-2.5-flash',
+  deepseekKey: env.DEEPSEEK_API_KEY || '', deepseekModel: env.DEEPSEEK_MODEL || 'deepseek-chat',
+  aiProvider: env.AI_PROVIDER || 'auto',
+  adminToken: env.ADMIN_API_TOKEN || '', discordWebhook: env.DISCORD_WEBHOOK_URL || '',
+  antiAfk: env.ANTI_AFK !== 'false', sneak: env.ANTI_AFK_SNEAK === 'true',
+  circleWalk: env.CIRCLE_WALK === 'true', circleRadius: Number(env.CIRCLE_RADIUS || 3),
+  randomJump: env.RANDOM_JUMP === 'true', lookAround: env.LOOK_AROUND !== 'false',
+  avoidMobs: env.AVOID_MOBS === 'true', combat: env.AUTO_ATTACK_MOBS === 'true',
+  smartCombat: env.SMART_COMBAT !== 'false', combatStyle: env.COMBAT_STYLE || 'adaptive',
+  autoEat: env.AUTO_EAT === 'true', bedSleep: env.BED_SLEEP === 'true',
+  chatRepeat: env.CHAT_REPEAT === 'true', chatRepeatMs: Number(env.CHAT_REPEAT_MS || 300000),
+  chatMessages: (env.CHAT_MESSAGES || '').split('|').map(x => x.trim()).filter(Boolean),
+  spawnX: env.SPAWN_X === undefined ? null : Number(env.SPAWN_X),
+  spawnY: env.SPAWN_Y === undefined ? null : Number(env.SPAWN_Y),
+  spawnZ: env.SPAWN_Z === undefined ? null : Number(env.SPAWN_Z)
 };
+const missing = ['MC_HOST','MC_PORT','BOT_USERNAME'].filter(k => !env[k]);
+if (missing.length) { console.error('[CONFIG] Missing: ' + missing.join(', ')); process.exit(1); }
+if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) { console.error('[CONFIG] MC_PORT invalid'); process.exit(1); }
+if (!Number.isFinite(cfg.circleRadius) || cfg.circleRadius < 1 || cfg.circleRadius > 12) { console.error('[CONFIG] CIRCLE_RADIUS must be 1-12'); process.exit(1); }
 
-// Health check endpoint for monitoring
-// Health check endpoint for monitoring
-app.get('/', (req, res) => {
-  // "Blue Teal Shadow" Theme - Live Dashboard
-  res.send(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>${config.name} Status</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
-          body { 
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
-            background: #0f172a; 
-            color: #f8fafc; 
-            display: flex; 
-            justify-content: center; 
-            align-items: center; 
-            height: 100vh; 
-            margin: 0; 
-            overflow: hidden;
-          }
-          .container {
-            background: #1e293b;
-            padding: 40px;
-            border-radius: 20px;
-            box-shadow: 0 0 50px rgba(45, 212, 191, 0.2);
-            text-align: center;
-            width: 400px;
-            border: 1px solid #334155;
-            transition: box-shadow 0.3s ease;
-          }
-          h1 { margin-bottom: 30px; font-size: 24px; color: #ccfbf1; display: flex; align-items: center; justify-content: center; gap: 10px; }
-          .stat-card {
-            background: #0f172a;
-            padding: 15px;
-            margin: 15px 0;
-            border-radius: 12px;
-            border-left: 5px solid #2dd4bf;
-            text-align: left;
-            box-shadow: 5px 5px 15px rgba(0, 0, 0, 0.3);
-            position: relative;
-            overflow: hidden;
-          }
-          .label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; }
-          .value { font-size: 18px; font-weight: bold; color: #2dd4bf; text-shadow: 0 0 10px rgba(45, 212, 191, 0.5); margin-top: 5px; }
-          .status-dot { 
-            height: 12px; width: 12px; 
-            border-radius: 50%; 
-            display: inline-block; 
-            margin-right: 8px;
-            box-shadow: 0 0 10px currentColor;
-            transition: color 0.3s ease, box-shadow 0.3s ease;
-            background-color: currentColor; /* Use CSS for the dot color */
-          }
-          /* Override specific IDs to set background color for the dot */
-          #live-indicator { background-color: currentColor; }
-          
-          .pulse { animation: pulse 2s infinite; }
-          @keyframes pulse {
-            0% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.5; transform: scale(1.1); }
-            100% { opacity: 1; transform: scale(1); }
-          }
-          .btn-guide {
-            display: inline-block; margin-top: 20px; padding: 12px 24px; 
-            background: #2dd4bf; color: #0f172a; text-decoration: none; 
-            border-radius: 8px; font-weight: bold; 
-            box-shadow: 0 0 15px rgba(45, 212, 191, 0.4);
-            transition: transform 0.2s;
-          }
-          .btn-guide:hover { transform: translateY(-2px); }
-          .connection-bar {
-            height: 4px; background: #334155; width: 100%; margin-top: 20px; border-radius: 2px; overflow: hidden;
-          }
-          .connection-fill {
-            height: 100%; width: 100%; background: #2dd4bf;
-            animation: loading 2s infinite linear;
-            transform-origin: 0% 50%;
-          }
-          @keyframes loading {
-            0% { transform: translateX(-100%); }
-            100% { transform: translateX(100%); }
-          }
-        </style>
-      </head>
-      <body>
-        <div class="container" id="main-container">
-          <h1>
-            <span id="live-indicator" class="status-dot pulse" style="color: #ef4444;"></span> 
-            ${config.name}
-          </h1>
-          
-          <div class="stat-card">
-            <div class="label">Status</div>
-            <div class="value" id="status-text">Connecting...</div>
-          </div>
-
-          <div class="stat-card">
-            <div class="label">Uptime</div>
-            <div class="value" id="uptime-text">0h 0m 0s</div>
-          </div>
-
-          <div class="stat-card">
-            <div class="label">Coordinates</div>
-            <div class="value" id="coords-text">Waiting...</div>
-          </div>
-
-          <div class="stat-card">
-            <div class="label">Server</div>
-            <div class="value">${config.server.ip}</div>
-          </div>
-
-          <a href="/tutorial" class="btn-guide">View Setup Guide</a>
-          
-          <div class="connection-bar">
-            <div class="connection-fill" id="activity-bar"></div>
-          </div>
-          
-          <p style="color: #64748b; font-size: 12px; margin-top: 15px;">
-            Live connection to Bot Process
-          </p>
-        </div>
-
-        <script>
-          const formatUptime = (seconds) => {
-            const h = Math.floor(seconds / 3600);
-            const m = Math.floor((seconds % 3600) / 60);
-            const s = seconds % 60;
-            return \`\${h}h \${m}m \${s}s\`;
-          };
-
-          const updateStats = async () => {
-            try {
-              const res = await fetch('/health');
-              const data = await res.json();
-              
-              const statusText = document.getElementById('status-text');
-              const uptimeText = document.getElementById('uptime-text');
-              const coordsText = document.getElementById('coords-text');
-              const liveDot = document.getElementById('live-indicator');
-              const container = document.getElementById('main-container');
-
-              // Update Status
-              if (data.status === 'connected') {
-                statusText.innerHTML = '<span class="status-dot" style="color: #4ade80;"></span> Online & Running';
-                statusText.style.color = '#2dd4bf';
-                liveDot.style.color = '#4ade80'; // Green pulse
-                container.style.boxShadow = '0 0 50px rgba(45, 212, 191, 0.2)';
-              } else {
-                statusText.innerHTML = '<span class="status-dot" style="color: #f87171;"></span> Reconnecting...';
-                statusText.style.color = '#f87171';
-                liveDot.style.color = '#f87171'; // Red pulse
-                container.style.boxShadow = '0 0 50px rgba(248, 113, 113, 0.2)';
-              }
-
-              // Update Uptime
-              uptimeText.innerText = formatUptime(data.uptime);
-
-              // Update Coords
-              if (data.coords) {
-                coordsText.innerText = \`Coords: \${Math.floor(data.coords.x)}, \${Math.floor(data.coords.y)}, \${Math.floor(data.coords.z)}\`;
-              } else {
-                coordsText.innerText = 'Unknown Location';
-              }
-
-            } catch (e) {
-              document.getElementById('status-text').innerText = 'System Offline';
-              document.getElementById('live-indicator').style.color = '#64748b'; // Grey
-            }
-          };
-
-          // Poll every 1 second
-          setInterval(updateStats, 1000);
-          updateStats();
-        </script>
-      </body>
-    </html>
-  `);
-});
-
-app.get('/tutorial', (req, res) => {
-  res.send(`
-    <html>
-      <head>
-        <title>${config.name} - Setup Guide</title>
-        <style>
-          body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #cbd5e1; padding: 40px; max-width: 800px; margin: 0 auto; line-height: 1.6; }
-          h1, h2 { color: #2dd4bf; }
-          h1 { border-bottom: 2px solid #334155; padding-bottom: 10px; }
-          .card { background: #1e293b; padding: 25px; border-radius: 12px; margin-bottom: 20px; border: 1px solid #334155; }
-          a { color: #38bdf8; text-decoration: none; }
-          code { background: #334155; padding: 2px 6px; border-radius: 4px; color: #e2e8f0; font-family: monospace; }
-          .btn-home { display: inline-block; margin-bottom: 20px; padding: 8px 16px; background: #334155; color: white; border-radius: 6px; text-decoration: none; }
-        </style>
-      </head>
-      <body>
-        <a href="/" class="btn-home">Back to Dashboard</a>
-        <h1>Setup Guide (Under 15 Minutes)</h1>
-        
-        <div class="card">
-          <h2>Step 1: Configure Aternos</h2>
-          <ol>
-            <li>Go to <strong>Aternos</strong>.</li>
-            <li>Install <strong>Paper/Bukkit</strong> software.</li>
-            <li>Enable <strong>Cracked</strong> mode (Green Switch).</li>
-            <li>Install Plugins: <code>ViaVersion</code>, <code>ViaBackwards</code>, <code>ViaRewind</code>.</li>
-          </ol>
-        </div>
-
-        <div class="card">
-          <h2>Step 2: GitHub Setup</h2>
-          <ol>
-            <li>Download this code as ZIP and extract.</li>
-            <li>Edit <code>settings.json</code> with your IP/Port.</li>
-            <li>Upload all files to a new <strong>GitHub Repository</strong>.</li>
-          </ol>
-        </div>
-
-        <div class="card">
-          <h2>Step 3: Render (Free 24/7 Hosting)</h2>
-          <ol>
-            <li>Go to <a href="https://render.com" target="_blank">Render.com</a> and create a Web Service.</li>
-            <li>Connect your GitHub.</li>
-            <li>Build Command: <code>npm install</code></li>
-            <li>Start Command: <code>npm start</code></li>
-            <li><strong>Magic:</strong> The bot automatically pings itself to stay awake!</li>
-          </ol>
-        </div>
-        
-        <p style="text-align: center; margin-top: 40px; color: #64748b;">AFK Bot Dashboard</p>
-      </body>
-    </html>
-  `);
-});
-
-app.get('/health', (req, res) => {
-  res.json({
-    status: botState.connected ? 'connected' : 'disconnected',
-    uptime: Math.floor((Date.now() - botState.startTime) / 1000),
-    coords: (bot && bot.entity) ? bot.entity.position : null,
-    lastActivity: botState.lastActivity,
-    reconnectAttempts: botState.reconnectAttempts,
-    memoryUsage: process.memoryUsage().heapUsed / 1024 / 1024
-  });
-});
-
-app.get('/ping', (req, res) => res.send('pong'));
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Server] HTTP server started on port ${PORT}`);
-});
-
-function formatUptime(seconds) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  return `${h}h ${m}m ${s}s`;
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '16kb' }));
+const state = {
+  connected:false, startedAt:Date.now(), lastSpawnAt:null, lastDisconnect:null,
+  reconnectAttempts:0, errors:[], events:[], chat:[], bot:null, mcData:null,
+  move:null, intervals:new Set(), shuttingDown:false, reconnectTimer:null,
+  aiCooldowns:new Map(), aiBusy:new Set(), lastChatMessage:null, discordLastAt:0, serverLogs:[]
+};
+function record(level,message,meta={}) {
+  const entry={time:new Date().toISOString(),level,message:String(message).slice(0,1000),...meta};
+  console.log('['+entry.time+'] ['+level+'] '+entry.message);
+  if(level==='ERROR'||level==='WARN') { state.errors.push(entry); if(state.errors.length>200) state.errors.shift(); }
+  state.events.push(entry); if(state.events.length>300) state.events.shift();
 }
-
-// ============================================================
-// SELF-PING - Prevent Render from sleeping
-// ============================================================
-const SELF_PING_INTERVAL = 10 * 60 * 1000; // 10 minutes
-
-const https = require('https');
-
-function startSelfPing() {
-  setInterval(() => {
-    const url = process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`;
-    const protocol = url.startsWith('https') ? https : http;
-
-    protocol.get(`${url}/ping`, (res) => {
-      // console.log(`[KeepAlive] Self-ping: ${res.statusCode}`); // Optional: reduce spam
-    }).on('error', (err) => {
-      console.log(`[KeepAlive] Self-ping failed: ${err.message}`);
-    });
-  }, SELF_PING_INTERVAL);
-  console.log('[KeepAlive] Self-ping system started (every 10 min)');
+function every(fn,ms) { const id=setInterval(()=>{try{if(state.connected) fn();}catch(e){record('ERROR','Interval failed: '+e.message);}},ms); state.intervals.add(id); return id; }
+function clearTimers() { for(const id of state.intervals) clearInterval(id); state.intervals.clear(); }
+function sendChat(message) {
+  if(!state.bot||!state.connected) return false;
+  const text=String(message).replace(/[\r\n§]/g,' ').trim().slice(0,240);
+  if(!text) return false;
+  try { state.bot.chat(text); return true; } catch(e) { record('ERROR','Chat send failed: '+e.message); return false; }
 }
-
-startSelfPing();
-
-// ============================================================
-// MEMORY MONITORING
-// ============================================================
-setInterval(() => {
-  const mem = process.memoryUsage();
-  const heapMB = (mem.heapUsed / 1024 / 1024).toFixed(2);
-  console.log(`[Memory] Heap: ${heapMB} MB`);
-}, 5 * 60 * 1000); // Every 5 minutes
-
-// ============================================================
-// BOT CREATION WITH RECONNECTION LOGIC
-// ============================================================
-let bot = null;
-let activeIntervals = [];
-let reconnectTimeout = null;
-let isReconnecting = false;
-
-function clearAllIntervals() {
-  console.log(`[Cleanup] Clearing ${activeIntervals.length} intervals`);
-  activeIntervals.forEach(id => clearInterval(id));
-  activeIntervals = [];
-}
-
-function addInterval(callback, delay) {
-  const id = setInterval(callback, delay);
-  activeIntervals.push(id);
-  return id;
-}
-
-function getReconnectDelay() {
-  // Aggressive reconnection: fast, flat delay or very subtle backoff
-  const baseDelay = config.utils['auto-reconnect-delay'] || 2000;
-  const maxDelay = config.utils['max-reconnect-delay'] || 15000;
-
-  // Use a much gentler backoff or just a flat delay if user wants "lower"
-  // Current logic: attempts * 1000 + base, capped at max
-  const delay = Math.min(baseDelay + (botState.reconnectAttempts * 1000), maxDelay);
-
-  return delay;
-}
-
-function createBot() {
-  if (isReconnecting) {
-    console.log('[Bot] Already reconnecting, skipping...');
-    return;
-  }
-
-  // Cleanup previous bot
-  if (bot) {
-    clearAllIntervals();
-    try {
-      bot.removeAllListeners();
-      bot.end();
-    } catch (e) {
-      console.log('[Cleanup] Error ending previous bot:', e.message);
-    }
-    bot = null;
-  }
-
-  console.log(`[Bot] Creating bot instance...`);
-  console.log(`[Bot] Connecting to ${config.server.ip}:${config.server.port}`);
-
+async function discord(content) {
+  if(!cfg.discordWebhook || Date.now()-state.discordLastAt<2000) return;
+  state.discordLastAt=Date.now();
   try {
-    bot = mineflayer.createBot({
-      username: config['bot-account'].username,
-      password: config['bot-account'].password || undefined,
-      auth: config['bot-account'].type,
-      host: config.server.ip,
-      port: config.server.port,
-      version: config.server.version,
-      hideErrors: false,
-      checkTimeoutInterval: 120000 // 2 minutes - detects dead connections without false-positive disconnects
+    const r=await fetch(cfg.discordWebhook,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'AYUSH SMP AI Bot',content:String(content).slice(0,1800)}),signal:AbortSignal.timeout(10000)});
+    if(!r.ok) record('WARN','Discord webhook HTTP '+r.status);
+  } catch(e) { record('WARN','Discord notification failed: '+e.message); }
+}
+function scheduleReconnect(reason) {
+  if(state.shuttingDown||state.reconnectTimer) return;
+  state.connected=false; clearTimers();
+  state.reconnectAttempts++;
+  const delay=Math.min(5000*Math.pow(1.6,Math.min(state.reconnectAttempts-1,5)),60000);
+  record('WARN','Reconnect in '+Math.round(delay/1000)+'s: '+reason);
+  state.reconnectTimer=setTimeout(()=>{state.reconnectTimer=null;createBot();},delay);
+}
+function createBot() {
+  if(state.shuttingDown) return;
+  if(state.bot) { try{state.bot.removeAllListeners();state.bot.end();}catch(_){} state.bot=null; }
+  record('INFO','Connecting to '+cfg.host+':'+cfg.port+' as '+cfg.username);
+  try {
+    const bot=mineflayer.createBot({
+      host:cfg.host,port:cfg.port,username:cfg.username,auth:cfg.auth,
+      ...(cfg.version?{version:cfg.version}:{}),...(cfg.loginPassword?{password:cfg.loginPassword}:{}),
+      hideErrors:false,checkTimeoutInterval:120000
     });
-
+    state.bot=bot;
     bot.loadPlugin(pathfinder);
-
-    // Connection timeout - if no spawn in 60s, reconnect
-    const connectionTimeout = setTimeout(() => {
-      if (!botState.connected) {
-        console.log('[Bot] Connection timeout - no spawn received');
-        scheduleReconnect();
-      }
-    }, 60000);
-
-    bot.once('spawn', () => {
-  clearTimeout(connectionTimeout);
-  botState.connected = true;
-  botState.lastActivity = Date.now();
-  botState.reconnectAttempts = 0;
-  isReconnecting = false;
-
-  console.log(`[Bot] [+] Successfully spawned on server!`);
-
-  // 🔐 FORCE LOGIN SYSTEM (Perzaan Edition)
-
-      bot.on('messagestr', (msg) => {
-  const message = msg.toLowerCase();
-
-  // Login
-  if (message.includes('login')) {
-    bot.chat('/login Perzuu');
-    console.log('[Auth] Login detected');
-  }
-
-  // Register
-  if (message.includes('register')) {
-    bot.chat('/register Perzuu Perzuu');
-    console.log('[Auth] Register detected');
-  }
-
-  // Creative mode success
-  if (
-    message.includes('commands.gamemode.success.self') ||
-    message.includes('set own game mode to creative mode')
-  ) {
-    console.log('[INFO] Bot is now in Creative Mode.');
-
-    bot.chat('/gamerule sendCommandFeedback false');
-  }
-});
-
-      if (config.discord && config.discord.events.connect) {
-  sendDiscordWebhook(`[+] **Connected** to \`${config.server.ip}\``, 0x4ade80);
-}
-
-const mcData = require('minecraft-data')(config.server.version);
-const defaultMove = new Movements(bot, mcData);
-
-initializeModules(bot, mcData, defaultMove);
-setupLeaveRejoin(bot, createBot);
-
-setTimeout(() => {
-  if (bot && botState.connected) {
-    bot.chat('/gamerule sendCommandFeedback false');
-  }
-}, 3000);
-
-setTimeout(() => {
-  if (bot && botState.connected) {
-    bot.chat('/gamemode creative');
-    console.log('[INFO] Attempted to set creative mode (requires OP)');
-  }
-}, 3000);
-
-});
-
-    // Handle disconnection
-    bot.on('end', (reason) => {
-      const wasSpawned = botState.connected;
-      console.log(`[Bot] Disconnected: ${reason || 'Unknown reason'}`);
-      botState.connected = false;
-      clearAllIntervals();
-
-      if (config.discord && config.discord.events.disconnect && reason !== 'Periodic Rejoin') {
-        sendDiscordWebhook(`[-] **Disconnected**: ${reason || 'Unknown'}`, 0xf87171); // Red
-      }
-
-      if (config.utils['auto-reconnect']) {
-        scheduleReconnect();
-      }
+    let loginDone=false;
+    const connectTimeout=setTimeout(()=>{if(!state.connected){record('WARN','No spawn received within 90 seconds');try{bot.end();}catch(_){}}},90000);
+    bot.once('spawn',()=>{
+      clearTimeout(connectTimeout);
+      state.connected=true;state.lastSpawnAt=new Date().toISOString();state.reconnectAttempts=0;
+      try { state.mcData=minecraftData(bot.version); state.move=new Movements(bot,state.mcData); }
+      catch(e) { state.mcData=null; state.move=null; record('WARN','This Mineflayer/minecraft-data release does not recognize '+bot.version+'; pathfinding and auto-eat are disabled. Update minecraft-data to enable them.'); }
+      if(state.move) state.move.allowSprinting=true;
+      record('INFO','Spawned: '+bot.username+' | MC '+bot.version+' | '+bot.game.gameMode);
+      void discord('🟢 Bot connected to '+cfg.host+':'+cfg.port);
+      startModules(bot);
     });
-
-    bot.on("kicked", (reason) => {
-    console.log(
-        "[KICK]",
-        typeof reason === "string"
-            ? reason
-            : JSON.stringify(reason, null, 2)
-    );
-});
-
-    bot.on('error', (err) => {
-      console.log(`[Bot] Error: ${err.message}`);
-      botState.errors.push({ type: 'error', message: err.message, time: Date.now() });
-      // Don't immediately reconnect on error - let 'end' event handle it
+    bot.on('messagestr',msg=>{
+      const m=String(msg).toLowerCase();
+      if(loginDone||!cfg.loginPassword) return;
+      if(/\/login|please login|please log in/.test(m)) {loginDone=true;try{bot.chat('/login '+cfg.loginPassword);}catch(e){record('ERROR','Login command failed: '+e.message);}record('INFO','Configured login command sent');}
+      else if(/\/register|please register/.test(m)) {loginDone=true;try{bot.chat('/register '+cfg.loginPassword+' '+cfg.loginPassword);}catch(e){record('ERROR','Register command failed: '+e.message);}record('INFO','Configured registration command sent');}
     });
+    bot.on('chat',(username,message)=>{
+      if(!username||username===bot.username) return;
+      state.chat.push({time:new Date().toISOString(),username,message:String(message).slice(0,300)});
+      if(state.chat.length>200) state.chat.shift();
+      handlePlayerChat(username,String(message));
+    });
+    bot.on('whisper',(username,message)=>{ if(username&&username!==bot.username) handlePlayerChat(username,String(message)); });
+    bot.on('health',()=>{if(cfg.autoEat) void autoEat(bot);});
+    bot.on('kicked',reason=>{record('WARN','Kicked: '+reasonText(reason));void discord('🔴 Bot kicked: '+reasonText(reason));});
+    bot.on('error',err=>record('ERROR','Mineflayer: '+err.message));
+    bot.on('end',reason=>{
+      clearTimeout(connectTimeout);state.connected=false;state.lastDisconnect=new Date().toISOString();
+      record('WARN','Disconnected: '+reasonText(reason));void discord('🔴 Bot disconnected: '+reasonText(reason));
+      scheduleReconnect('socket ended');
+    });
+  } catch(e) { record('ERROR','Bot create failed: '+e.message);scheduleReconnect('create failed'); }
+}
+function reasonText(reason) { try{return typeof reason==='string'?reason:JSON.stringify(reason);}catch(_){return String(reason);} }
 
-  } catch (err) {
-    console.log(`[Bot] Failed to create bot: ${err.message}`);
-    scheduleReconnect();
+function startModules(bot) {
+  if(cfg.antiAfk) {
+    if(cfg.sneak) bot.setControlState('sneak',true);
+    every(()=>{ if(!bot.entity) return; bot.look(Math.random()*Math.PI*2,(Math.random()-.5)*.2,true); if(Math.random()<.45){bot.setControlState('jump',true);setTimeout(()=>{try{bot.setControlState('jump',false);}catch(_){}},160);} },25000);
   }
+  if(cfg.lookAround) every(()=>bot.look(Math.random()*Math.PI*2,(Math.random()-.5)*.35,true),12000);
+  if(cfg.randomJump) every(()=>{bot.setControlState('jump',true);setTimeout(()=>{try{bot.setControlState('jump',false);}catch(_){}},180);},30000);
+  if(cfg.circleWalk && state.move) {
+    let angle=0,last=0;
+    every(()=>{if(!bot.entity||Date.now()-last<4000)return;last=Date.now();const p=bot.entity.position;const x=Math.floor(p.x+Math.cos(angle)*cfg.circleRadius),z=Math.floor(p.z+Math.sin(angle)*cfg.circleRadius);angle+=Math.PI/4;bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(x,Math.floor(p.y),z,1));},5000);
+  }
+  if(cfg.spawnX!==null&&cfg.spawnY!==null&&cfg.spawnZ!==null&&state.move) {
+    bot.pathfinder.setMovements(state.move);
+    bot.pathfinder.setGoal(new goals.GoalNear(cfg.spawnX,cfg.spawnY,cfg.spawnZ,2));
+  }
+  if(cfg.avoidMobs) every(()=>avoidNearby(bot),2500);
+  if(cfg.combat) every(()=>attackNearbyMob(bot),1800);
+  if(cfg.bedSleep) every(()=>sleepAtNight(bot),12000);
+  if(cfg.chatRepeat&&cfg.chatMessages.length) {
+    let i=0; every(()=>{sendChat(cfg.chatMessages[i++%cfg.chatMessages.length]);},Math.max(60000,cfg.chatRepeatMs));
+  }
+  record('INFO','Modules active: antiAFK='+cfg.antiAfk+', circleWalk='+cfg.circleWalk+', avoidMobs='+cfg.avoidMobs+', combat='+cfg.combat+', autoEat='+cfg.autoEat+', bedSleep='+cfg.bedSleep);
+}
+function avoidNearby(bot) {
+  if(!bot.entity) return;
+  const threats=Object.values(bot.entities).filter(e=>e.position&&(e.type==='mob'||(e.type==='player'&&e.username!==bot.username))&&bot.entity.position.distanceTo(e.position)<4);
+  if(threats.length){bot.setControlState('back',true);setTimeout(()=>{try{bot.setControlState('back',false);}catch(_){}},450);}
+}
+async function attackNearbyMob(bot) {
+  if(!bot.entity || bot._smartCombatBusy || bot.health<=0) return;
+  const hostile=new Set(['zombie','husk','drowned','skeleton','stray','spider','cave_spider','creeper','witch','pillager','vindicator','evoker','ravager','phantom','slime','magma_cube','blaze','ghast','hoglin','piglin_brute','zoglin','warden','silverfish','endermite']);
+  const target=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&hostile.has(e.name)&&bot.entity.position.distanceTo(e.position)<5).sort((a,b)=>bot.entity.position.distanceTo(a.position)-bot.entity.position.distanceTo(b.position))[0];
+  if(!target) return; bot._smartCombatBusy=true;
+  try {
+    const d=bot.entity.position.distanceTo(target.position);
+    if(cfg.smartCombat&&bot.health<9&&d<3){bot.setControlState('back',true);await new Promise(r=>setTimeout(r,450));bot.setControlState('back',false);return;}
+    if(d>3.2&&state.move){bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(Math.floor(target.position.x),Math.floor(target.position.y),Math.floor(target.position.z),2));}
+    const weapon=bot.inventory.items().filter(i=>/sword|axe/.test(i.name)).sort((a,b)=>combatItemScore(b.name)-combatItemScore(a.name))[0];
+    if(weapon&&(!bot.heldItem||bot.heldItem.name!==weapon.name)) await bot.equip(weapon,'hand');
+    if(cfg.smartCombat&&d<4&&target.name!=='creeper'){const yaw=Math.atan2(target.position.z-bot.entity.position.z,target.position.x-bot.entity.position.x)-Math.PI/2;await bot.look(yaw,0.05,true);bot.setControlState('sprint',cfg.combatStyle==='aggressive'||(cfg.combatStyle==='adaptive'&&bot.health>=12));}
+    if(d<3.5) bot.attack(target);
+  }catch(e){record('WARN','Adaptive combat failed: '+e.message);}finally{bot.setControlState('sprint',false);bot._smartCombatBusy=false;}
+}
+function combatItemScore(n){return n.includes('netherite')?6:n.includes('diamond')?5:n.includes('iron')?4:n.includes('stone')?3:n.includes('golden')?2:n.includes('wooden')?1:0;}
+async function autoEat(bot) {
+  if(!bot||!bot.entity||bot.food>=17||bot._aiEating) return;
+  if(!state.mcData) return;
+  const food=bot.inventory.items().find(i=>state.mcData.itemsByName[i.name]&&state.mcData.itemsByName[i.name].foodPoints);
+  if(!food) return;
+  bot._aiEating=true;
+  try{await bot.equip(food,'hand');await bot.consume();}catch(e){record('WARN','Auto-eat failed: '+e.message);}finally{bot._aiEating=false;}
+}
+async function sleepAtNight(bot) {
+  if(!bot.entity||!bot.time||bot.time.timeOfDay<12500||bot.time.timeOfDay>23500||bot.isSleeping)return;
+  const bed=bot.findBlock({matching:b=>b&&b.name&&b.name.includes('bed'),maxDistance:8});
+  if(bed) try{await bot.sleep(bed);}catch(e){record('INFO','Cannot sleep yet: '+e.message);}
 }
 
-function scheduleReconnect() {
-  if (reconnectTimeout) {
-    clearTimeout(reconnectTimeout);
-  }
-
-  if (isReconnecting) {
-    return;
-  }
-
-  isReconnecting = true;
-  botState.reconnectAttempts++;
-
-  const delay = getReconnectDelay();
-  console.log(`[Bot] Reconnecting in ${delay / 1000}s (attempt #${botState.reconnectAttempts})`);
-
-  reconnectTimeout = setTimeout(() => {
-    isReconnecting = false;
-    createBot();
-  }, delay);
-}
-
-// ============================================================
-// MODULE INITIALIZATION
-// ============================================================
-function initializeModules(bot, mcData, defaultMove) {
-  console.log('[Modules] Initializing all modules...');
-
-  // ---------- AUTO AUTH ----------
-  let authDone = false;
-
-bot.on('messagestr', (msg) => {
-  const message = msg.toLowerCase();
-
-  if (authDone) return;
-
-  if (message.includes('/register') || message.includes('register')) {
-    authDone = true;
-    bot.chat('/register Perzuu Perzuu');
-    console.log('[Auth] Register sent');
-    return;
-  }
-
-  if (message.includes('/login') || message.includes('login')) {
-    authDone = true;
-    bot.chat('/login Perzuu');
-    console.log('[Auth] Login sent');
-    return;
-  }
-});
-
-  // ---------- MOVE TO POSITION ----------
-  if (config.position.enabled) {
-    bot.pathfinder.setMovements(defaultMove);
-    bot.pathfinder.setGoal(new GoalBlock(config.position.x, config.position.y, config.position.z));
-  }
-
-  // ---------- ANTI-AFK (Simple) ----------
-  if (config.utils['anti-afk'].enabled) {
-    addInterval(() => {
-      if (bot && botState.connected) {
-        bot.setControlState('jump', true);
-        setTimeout(() => {
-          if (bot) bot.setControlState('jump', false);
-        }, 100);
-        botState.lastActivity = Date.now();
-      }
-    }, 3000); // Jump every 30 seconds
-
-    if (config.utils['anti-afk'].sneak) {
-      bot.setControlState('sneak', true);
-    }
-  }
-
-  // ---------- MOVEMENT MODULES ----------
-  if (config.movement['circle-walk'].enabled) {
-    startCircleWalk(bot, defaultMove);
-  }
-  if (config.movement['random-jump'].enabled) {
-    startRandomJump(bot);
-  }
-  if (config.movement['look-around'].enabled) {
-    startLookAround(bot);
-  }
-
-  // ---------- CUSTOM MODULES ----------
-  if (config.modules.avoidMobs) avoidMobs(bot);
-  if (config.modules.combat) combatModule(bot, mcData);
-  if (config.modules.beds) bedModule(bot, mcData);
-  if (config.modules.chat) chatModule(bot);
-
-  // Periodic Rejoin
-  if (config.utils['periodic-rejoin'] && config.utils['periodic-rejoin'].enabled) {
-    periodicRejoin(bot);
-  }
-
-  console.log('[Modules] All modules initialized!');
-}
-
-// Periodic Rejoin Module
-const setupLeaveRejoin = require('./leaveRejoin');
-
-// Periodic Rejoin Module - Handled by leaveRejoin.js now
-function periodicRejoin(bot) {
-  // Deprecated in favor of leaveRejoin.js
-  console.log('[Rejoin] Using new leaveRejoin system.');
-}
-
-// ============================================================
-// MOVEMENT HELPERS
-// ============================================================
-function startCircleWalk(bot, defaultMove) {
-  const radius = config.movement['circle-walk'].radius;
-  let angle = 0;
-  let lastPathTime = 0;
-
-  addInterval(() => {
-    if (!bot || !botState.connected) return;
-
-    // Rate limit pathfinding
-    const now = Date.now();
-    if (now - lastPathTime < 2000) return;
-    lastPathTime = now;
-
-    try {
-      const x = bot.entity.position.x + Math.cos(angle) * radius;
-      const z = bot.entity.position.z + Math.sin(angle) * radius;
-      bot.pathfinder.setMovements(defaultMove);
-      bot.pathfinder.setGoal(new GoalBlock(Math.floor(x), Math.floor(bot.entity.position.y), Math.floor(z)));
-      angle += Math.PI / 4;
-      botState.lastActivity = Date.now();
-    } catch (e) {
-      console.log('[CircleWalk] Error:', e.message);
-    }
-  }, config.movement['circle-walk'].speed);
-}
-
-function startRandomJump(bot) {
-  addInterval(() => {
-    if (!bot || !botState.connected) return;
-    try {
-      bot.setControlState('jump', true);
-      setTimeout(() => {
-        if (bot) bot.setControlState('jump', false);
-      }, 300);
-      botState.lastActivity = Date.now();
-    } catch (e) {
-      console.log('[RandomJump] Error:', e.message);
-    }
-  }, config.movement['random-jump'].interval);
-}
-
-function startLookAround(bot) {
-  addInterval(() => {
-    if (!bot || !botState.connected) return;
-    try {
-      const yaw = Math.random() * Math.PI * 2;
-      const pitch = (Math.random() - 0.5) * Math.PI / 4;
-      bot.look(yaw, pitch, true);
-      botState.lastActivity = Date.now();
-    } catch (e) {
-      console.log('[LookAround] Error:', e.message);
-    }
-  }, config.movement['look-around'].interval);
-}
-
-// ============================================================
-// CUSTOM MODULES
-// ============================================================
-
-// Avoid mobs/players
-function avoidMobs(bot) {
-  const safeDistance = 5;
-  addInterval(() => {
-    if (!bot || !botState.connected) return;
-    try {
-      const entities = Object.values(bot.entities).filter(e =>
-        e.type === 'mob' || (e.type === 'player' && e.username !== bot.username)
-      );
-      for (const e of entities) {
-        if (!e.position) continue;
-        const distance = bot.entity.position.distanceTo(e.position);
-        if (distance < safeDistance) {
-          bot.setControlState('back', true);
-          setTimeout(() => {
-            if (bot) bot.setControlState('back', false);
-          }, 500);
-          break;
-        }
-      }
-    } catch (e) {
-      console.log('[AvoidMobs] Error:', e.message);
-    }
-  }, 2000);
-}
-
-// Combat module
-function combatModule(bot, mcData) {
-  addInterval(() => {
-    if (!bot || !botState.connected) return;
-    try {
-      if (config.combat['attack-mobs']) {
-        const mobs = Object.values(bot.entities).filter(e =>
-          e.type === 'mob' && e.position &&
-          bot.entity.position.distanceTo(e.position) < 4
-        );
-        if (mobs.length > 0) {
-          bot.attack(mobs[0]);
-        }
-      }
-    } catch (e) {
-      console.log('[Combat] Error:', e.message);
-    }
-  }, 1500);
-
-  bot.on('health', () => {
-    if (!config.combat['auto-eat']) return;
-    try {
-      if (bot.food < 14) {
-        const food = bot.inventory.items().find(i => {
-          const itemData = mcData.itemsByName[i.name];
-          return itemData && itemData.food;
-        });
-        if (food) {
-          bot.equip(food, 'hand')
-            .then(() => bot.consume())
-            .catch(e => console.log('[AutoEat] Error:', e.message));
-        }
-      }
-    } catch (e) {
-      console.log('[AutoEat] Error:', e.message);
-    }
-  });
-}
-
-// Bed module (FIXED - beds are blocks, not entities)
-function bedModule(bot, mcData) {
-  addInterval(async () => {
-    if (!bot || !botState.connected) return;
-
-    try {
-      const isNight = bot.time.timeOfDay >= 12500 && bot.time.timeOfDay <= 23500;
-
-      if (config.beds['place-night'] && isNight && !bot.isSleeping) {
-        // Find nearby bed blocks
-        const bedBlock = bot.findBlock({
-          matching: block => block.name.includes('bed'),
-          maxDistance: 8
-        });
-
-        if (bedBlock) {
-          try {
-            await bot.sleep(bedBlock);
-            console.log('[Bed] Sleeping...');
-          } catch (e) {
-            // Can't sleep - maybe not night enough or monsters nearby
-          }
-        }
-      }
-    } catch (e) {
-      console.log('[Bed] Error:', e.message);
-    }
-  }, 10000);
-}
-
-// Chat module
-function chatModule(bot) {
-  bot.on('chat', (username, message) => {
-    if (!bot || username === bot.username) return;
-
-    try {
-      if (config.chat.respond) {
-        const lowerMsg = message.toLowerCase();
-        if (lowerMsg.includes('hello') || lowerMsg.includes('hi')) {
-          bot.chat(`Hello, ${username}!`);
-        }
-        if (message.startsWith('!tp ') && config.chat.respond) {
-          const target = message.split(' ')[1];
-          if (target) bot.chat(`/tp ${target}`);
-        }
-      }
-    } catch (e) {
-      console.log('[Chat] Error:', e.message);
-    }
-  });
-}
-
-// ============================================================
-// CONSOLE COMMANDS
-// ============================================================
-const readline = require('readline');
-const rl = readline.createInterface({
-  input: process.stdin,
-  output: process.stdout,
-  terminal: false
-});
-
-rl.on('line', (line) => {
-  if (!bot || !botState.connected) {
-    console.log('[Console] Bot not connected');
-    return;
-  }
-
-  const trimmed = line.trim();
-  if (trimmed.startsWith('say ')) {
-    bot.chat(trimmed.slice(4));
-  } else if (trimmed.startsWith('cmd ')) {
-    bot.chat('/' + trimmed.slice(4));
-  } else if (trimmed === 'status') {
-    console.log(`Connected: ${botState.connected}, Uptime: ${formatUptime(Math.floor((Date.now() - botState.startTime) / 1000))}`);
-  } else if (trimmed === 'reconnect') {
-    console.log('[Console] Manual reconnect requested');
-    bot.end();
-  } else {
-    bot.chat(trimmed);
-  }
-});
-
-// ============================================================
-// DISCORD WEBHOOK INTEGRATION
-// ============================================================
-function sendDiscordWebhook(content, color = 0x0099ff) {
-  if (!config.discord || !config.discord.enabled || !config.discord.webhookUrl || config.discord.webhookUrl.includes('YOUR_DISCORD')) return;
-
-  const protocol = config.discord.webhookUrl.startsWith('https') ? https : http;
-  const urlParts = new URL(config.discord.webhookUrl);
-
-  const payload = JSON.stringify({
-    username: config.name,
-    embeds: [{
-      description: content,
-      color: color,
-      timestamp: new Date().toISOString(),
-      footer: { text: 'Slobos AFK Bot' }
-    }]
-  });
-
-  const options = {
-    hostname: urlParts.hostname,
-    port: 443,
-    path: urlParts.pathname + urlParts.search,
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Content-Length': payload.length
-    }
+function gameSnapshot() {
+  const bot=state.bot;
+  if(!bot||!state.connected) return {connected:false};
+  const p=bot.entity&&bot.entity.position;
+  return {
+    connected:true,username:bot.username,version:bot.version,dimension:bot.game.dimension,gameMode:bot.game.gameMode,
+    health:bot.health,food:bot.food,experience:bot.experience,position:p?{x:+p.x.toFixed(1),y:+p.y.toFixed(1),z:+p.z.toFixed(1)}:null,
+    timeOfDay:bot.time&&bot.time.timeOfDay,weather:bot.isRaining?'rain':'clear',
+    players:Object.keys(bot.players),nearbyEntities:Object.values(bot.entities).filter(e=>e.position&&p&&p.distanceTo(e.position)<24).slice(0,30).map(e=>({name:e.username||e.name||e.type,type:e.type,position:{x:+e.position.x.toFixed(1),y:+e.position.y.toFixed(1),z:+e.position.z.toFixed(1)},distance:+p.distanceTo(e.position).toFixed(1)})),
+    inventory:bot.inventory.items().map(i=>({name:i.name,count:i.count})),heldItem:bot.heldItem&&bot.heldItem.name
   };
-
-  const req = protocol.request(options, (res) => {
-    // console.log(`[Discord] Sent webhook: ${res.statusCode}`);
-  });
-
-  req.on('error', (e) => {
-    console.log(`[Discord] Error sending webhook: ${e.message}`);
-  });
-
-  req.write(payload);
-  req.end();
 }
-
-// ============================================================
-// CRASH RECOVERY - IMMORTAL MODE
-// ============================================================
-process.on('uncaughtException', (err) => {
-  console.log(`[FATAL] Uncaught Exception: ${err.message}`);
-  // console.log(err.stack); // Optional: keep logs cleaner
-  botState.errors.push({ type: 'uncaught', message: err.message, time: Date.now() });
-
-  // CRITICAL: DO NOT EXIT.
-  // The user wants the server to stay up "all the time no matter what".
-  // We just clear intervals and try to restart the bot logic.
-  if (config.utils['auto-reconnect']) {
-    clearAllIntervals();
-    // Wrap in a tiny timeout to prevent tight loops if the error is synchronous
-    setTimeout(() => {
-      scheduleReconnect();
-    }, 1000);
+function handlePlayerChat(username,message) {
+  const lower=message.trim().toLowerCase();
+  if(lower==='!bot'||lower==='!bot help'||lower==='!help') {sendChat('Hi '+username+'! Ask me: !ai <question>. I can help with Minecraft tips and server info.');return;}
+  if(lower==='!bot status') {sendChat('Bot '+(state.connected?'online':'offline')+'.');return;}
+  if(lower.startsWith('!ai ')) void askPlayerAI(username,message.slice(4));
+}
+async function askPlayerAI(username,question) {
+  if(!cfg.aiKey){sendChat(username+': AI is not configured yet.');return;}
+  const last=state.aiCooldowns.get(username)||0;
+  if(Date.now()-last<12000){sendChat(username+': please wait a little before asking again.');return;}
+  state.aiCooldowns.set(username,Date.now());
+  const snap=gameSnapshot();
+  const prompt='Player '+username+' asks: '+question.slice(0,500)+'\\nCurrent game state: '+JSON.stringify({connected:snap.connected,position:snap.position,health:snap.health,food:snap.food,players:snap.players,nearbyEntities:snap.nearbyEntities});
+  try {
+    const answer=await callModel([{role:'system',content:'You are the friendly AI companion of a Minecraft survival server. You understand Minecraft mechanics and the supplied live game state. Reply in the player language, often simple Hinglish. Keep it concise for in-game chat. This is a player chat, so do not issue admin commands or pretend to act.'},{role:'user',content:prompt}],[]);
+    sendChat(String(answer).slice(0,220));
+  } catch(e){record('ERROR','Player AI failed: '+e.message);sendChat(username+': AI thoda busy hai, baad mein try karo.');}
+}
+async function callModel(messages,tools) {
+  const providers=[];
+  if((cfg.aiProvider==='auto'||cfg.aiProvider==='openai')&&cfg.aiKey) providers.push({name:'openai',url:'https://api.openai.com/v1/chat/completions',key:cfg.aiKey,model:cfg.aiModel});
+  if((cfg.aiProvider==='auto'||cfg.aiProvider==='deepseek')&&cfg.deepseekKey) providers.push({name:'deepseek',url:'https://api.deepseek.com/chat/completions',key:cfg.deepseekKey,model:cfg.deepseekModel});
+  if((cfg.aiProvider==='auto'||cfg.aiProvider==='gemini')&&cfg.geminiKey) providers.push({name:'gemini',url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',key:cfg.geminiKey,model:cfg.geminiModel});
+  if(!providers.length) throw new Error('Configure at least one AI provider API key.');
+  let lastError;
+  for(const p of providers) { try {
+    const response=await fetch(p.url,{method:'POST',headers:{Authorization:'Bearer '+p.key,'Content-Type':'application/json'},body:JSON.stringify({model:p.model,messages,...(tools.length?{tools,tool_choice:'auto'}:{}),max_tokens:700,temperature:.35}),signal:AbortSignal.timeout(35000)});
+    const data=await response.json(); if(!response.ok) throw new Error((data.error&&data.error.message)||p.name+' HTTP '+response.status);
+    const msg=data.choices&&data.choices[0]&&data.choices[0].message; if(!msg) throw new Error(p.name+' returned no message');
+    state.lastAIProvider=p.name; return msg;
+  } catch(e) { lastError=e; record('WARN',p.name+' provider failed: '+e.message); } }
+  throw lastError||new Error('All AI providers failed.');
+}
+const brainTools=[
+  {type:'function',function:{name:'get_game_status',description:'Read the live Minecraft bot, health, position, world, weather, players, nearby entities and inventory.',parameters:{type:'object',properties:{},additionalProperties:false}}},
+  {type:'function',function:{name:'send_server_message',description:'Send a public message to Minecraft chat. Use only for relevant announcements.',parameters:{type:'object',properties:{message:{type:'string',maxLength:180}},required:['message'],additionalProperties:false}}},
+  {type:'function',function:{name:'run_safe_server_command',description:'Run only a predefined harmless server command. Never invent arbitrary commands.',parameters:{type:'object',properties:{command:{type:'string',enum:['list','time day','time night','weather clear','weather rain']}},required:['command'],additionalProperties:false}}},
+  {type:'function',function:{name:'move_bot_near',description:'Move the bot near a visible online player, within a short distance.',parameters:{type:'object',properties:{player:{type:'string'},distance:{type:'integer',minimum:2,maximum:8}},required:['player','distance'],additionalProperties:false}}},
+  {type:'function',function:{name:'get_recent_errors',description:'Read recent bot errors and warnings.',parameters:{type:'object',properties:{},additionalProperties:false}}},
+  {type:'function',function:{name:'get_recent_events',description:'Read recent bot events for diagnosis.',parameters:{type:'object',properties:{},additionalProperties:false}}},
+  {type:'function',function:{name:'get_server_logs',description:'Read server log lines that an authorized log forwarder has posted to this bot.',parameters:{type:'object',properties:{},additionalProperties:false}}},
+  {type:'function',function:{name:'inspect_block',description:'Read a nearby block by relative offset from bot position.',parameters:{type:'object',properties:{x:{type:'integer',minimum:-8,maximum:8},y:{type:'integer',minimum:-5,maximum:5},z:{type:'integer',minimum:-8,maximum:8}},required:['x','y','z'],additionalProperties:false}}}
+];
+async function executeBrainTool(name,args) {
+  const bot=state.bot;
+  if(name==='get_game_status') return gameSnapshot();
+  if(name==='get_recent_errors') return state.errors.slice(-60);
+  if(name==='get_recent_events') return state.events.slice(-80);
+  if(name==='get_server_logs') return state.serverLogs.slice(-120);
+  if(!bot||!state.connected) throw new Error('Minecraft bot is not connected.');
+  if(name==='send_server_message') {
+    const msg=String(args.message||'').replace(/[\r\n§]/g,' ').trim().slice(0,180);
+    if(!msg) throw new Error('Message is empty.');
+    sendChat(msg); return {sent:true,message:msg};
   }
+  if(name==='run_safe_server_command') {
+    const commands={'list':'/list','time day':'/time set day','time night':'/time set night','weather clear':'/weather clear','weather rain':'/weather rain'};
+    const command=commands[args.command];
+    if(!command) throw new Error('Command is not in the safe allowlist.');
+    sendChat(command);return {sent:true,command};
+  }
+  if(name==='move_bot_near') {
+    const player=bot.players[String(args.player||'')];
+    if(!player||!player.entity||!player.entity.position) throw new Error('That player is not currently visible/online.');
+    if(!state.move) throw new Error('Pathfinding data is unavailable for this Minecraft version.');
+    bot.pathfinder.setMovements(state.move);
+    bot.pathfinder.setGoal(new goals.GoalNear(Math.floor(player.entity.position.x),Math.floor(player.entity.position.y),Math.floor(player.entity.position.z),Math.max(2,Math.min(8,Number(args.distance)||3))));
+    return {movingNear:args.player};
+  }
+  if(name==='inspect_block') {
+    const p=bot.entity.position.offset(Number(args.x),Number(args.y),Number(args.z));
+    const block=bot.blockAt(p);
+    return block?{name:block.name,displayName:block.displayName,position:{x:p.x,y:p.y,z:p.z},properties:block.getProperties()}: {found:false};
+  }
+  throw new Error('Unknown AI tool: '+name);
+}
+async function runAdminBrain(request) {
+  if(!cfg.aiKey) throw new Error('OPENAI_API_KEY is not configured.');
+  const userPrompt=String(request||'').trim().slice(0,1500);
+  if(!userPrompt) throw new Error('Prompt is required.');
+  const messages=[
+    {role:'system',content:'You are the operations brain for a Minecraft server bot. You can inspect live state and take limited actions using tools. First inspect state when needed. Be transparent, never claim an action succeeded unless the tool returned success. Never invent logs or facts. Only use the listed safe tools; no arbitrary shell, file, plugin, permission, ban, kick, op, or destructive commands. If a request needs an unavailable permission or tool, explain the limitation. Keep a concise incident summary and suggested next step.'},
+    {role:'user',content:userPrompt}
+  ];
+  for(let turn=0;turn<4;turn++) {
+    const msg=await callModel(messages,brainTools);
+    if(!msg) throw new Error('AI returned an empty response.');
+    messages.push(msg);
+    if(!msg.tool_calls||!msg.tool_calls.length) return msg.content||'No response.';
+    for(const tc of msg.tool_calls) {
+      let args={};try{args=JSON.parse(tc.function.arguments||'{}');}catch(_){args={};}
+      let result;
+      try{result=await executeBrainTool(tc.function.name,args);}catch(e){result={error:e.message};}
+      messages.push({role:'tool',tool_call_id:tc.id,content:JSON.stringify(result)});
+    }
+  }
+  return 'I stopped after the safe tool-call limit. Please narrow the task.';
+}
+function requireAdmin(req,res,next) {
+  const expected=cfg.adminToken,supplied=(req.get('authorization')||'').replace(/^Bearer\s+/i,'');
+  const a=Buffer.from(supplied),b=Buffer.from(expected);
+  if(!expected||a.length!==b.length||!crypto.timingSafeEqual(a,b)) return res.status(401).json({error:'Unauthorized'});
+  next();
+}
+app.get('/',(_req,res)=>res.type('html').send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYUSH SMP AI</title><style>body{font:16px system-ui;background:#0f172a;color:#e2e8f0;max-width:720px;margin:10vh auto;padding:20px}main{background:#1e293b;padding:28px;border-radius:16px}code{color:#5eead4}</style></head><body><main><h1>🧠 AYUSH SMP AI Bot</h1><p>Status: <b>'+ (state.connected?'Online':'Reconnecting')+'</b></p><p>Uptime: '+Math.floor((Date.now()-state.startedAt)/1000)+' sec</p><p><a href="/health">Health</a> · <a href="/api/public/status">Game status</a></p></main></body></html>'));
+app.get('/health',(_req,res)=>res.json({status:state.connected?'connected':'disconnected',uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),bot:cfg.username,errors:state.errors.length}));
+app.get('/api/public/status',(_req,res)=>{const s=gameSnapshot();delete s.inventory;res.json(s);});
+app.get('/api/admin/status',requireAdmin,(_req,res)=>res.json({game:gameSnapshot(),recentErrors:state.errors.slice(-30),recentEvents:state.events.slice(-40),recentChat:state.chat.slice(-40)}));
+app.post('/api/admin/brain',requireAdmin,async(req,res)=>{
+  try{const answer=await runAdminBrain(req.body&&req.body.prompt);res.json({ok:true,answer,game:gameSnapshot()});}
+  catch(e){record('ERROR','Admin brain request failed: '+e.message);res.status(500).json({error:e.message});}
 });
-
-process.on('unhandledRejection', (reason, promise) => {
-  console.log(`[FATAL] Unhandled Rejection: ${reason}`);
-  botState.errors.push({ type: 'rejection', message: String(reason), time: Date.now() });
-  // Do not exit.
+app.post('/api/admin/command',requireAdmin,(req,res)=>{
+  const command=String(req.body&&req.body.command||'').trim();
+  const allowed={'list':'/list','time day':'/time set day','time night':'/time set night','weather clear':'/weather clear','weather rain':'/weather rain'};
+  const outgoing=allowed[command.toLowerCase()];
+  if(!outgoing)return res.status(400).json({error:'Allowed: list, time day/night, weather clear/rain.'});
+  if(!state.connected)return res.status(503).json({error:'Bot offline'});
+  sendChat(outgoing);record('INFO','Admin allowlisted command: '+command);res.json({ok:true,sent:outgoing});
 });
-
-// Graceful shutdown from external signals (still allowed to exit if system demands it)
-process.on('SIGTERM', () => {
-  console.log('[System] SIGTERM received. Ignoring to stay alive? (Render might force kill)');
-  // If we mistakenly exit here, the web server dies. 
-  // User asked for "all the time on no matter what".
-  // Note: Render will SIGKILL if we don't exit, but this keeps us up as long as possible.
-  process.exit(0);
+app.get('/api/admin/errors',requireAdmin,(_req,res)=>res.json({errors:state.errors.slice(-100)}));
+app.post('/api/admin/server-logs',requireAdmin,(req,res)=>{
+  const incoming=Array.isArray(req.body&&req.body.lines)?req.body.lines:[];
+  const lines=incoming.slice(-100).map(x=>String(x).slice(0,1000));
+  for(const line of lines) state.serverLogs.push({time:new Date().toISOString(),line});
+  if(state.serverLogs.length>500) state.serverLogs.splice(0,state.serverLogs.length-500);
+  res.json({ok:true,accepted:lines.length,total:state.serverLogs.length});
 });
-
-process.on('SIGINT', () => {
-  // Local Ctrl+C
-  console.log('[System] Manual stop requested. Exiting...');
-  process.exit(0);
-});
-
-// ============================================================
-// START THE BOT
-// ============================================================
-console.log('='.repeat(50));
-console.log('  Minecraft AFK Bot v2.3 - Bug Fix Edition');
-console.log('='.repeat(50));
-console.log(`Server: ${config.server.ip}:${config.server.port}`);
-console.log(`Version: ${config.server.version}`);
-console.log(`Auto-Reconnect: ${config.utils['auto-reconnect'] ? 'Enabled' : 'Disabled'}`);
-console.log('='.repeat(50));
-
+app.get('/api/admin/chat',requireAdmin,(_req,res)=>res.json({chat:state.chat.slice(-100)}));
+const server=app.listen(Number(env.PORT||3000),'0.0.0.0',()=>record('INFO','HTTP dashboard listening on '+(env.PORT||3000)));
+function shutdown(signal) {
+  if(state.shuttingDown)return;state.shuttingDown=true;record('INFO','Shutdown: '+signal);
+  clearTimers();if(state.reconnectTimer)clearTimeout(state.reconnectTimer);
+  try{if(state.bot)state.bot.quit('Service stopping');}catch(_){}
+  server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),5000).unref();
+}
+process.on('SIGTERM',()=>shutdown('SIGTERM'));
+process.on('SIGINT',()=>shutdown('SIGINT'));
+process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
+process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
+record('INFO','AYUSH SMP AI Bot v3.1 starting; model='+cfg.aiModel+'; AI='+(cfg.aiKey?'enabled':'disabled'));
 createBot();

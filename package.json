@@ -1,13 +1,16 @@
 {
   "name": "minecraft-afk-bot",
-  "version": "2.2",
-  "description": "Robust AFK bot for Minecraft servers with infinite uptime.",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Mineflayer AFK, survival utility, AI assistant and secured admin brain.",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
     "test": "node --check index.js"
   },
-  "author": "Lamgerr",
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT",
   "dependencies": {
     "express": "^4.18.1",
