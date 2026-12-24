@@ -208,11 +208,15 @@ const brainTools=[
   {type:'function',function:{name:'send_server_message',description:'Send a public message to Minecraft chat. Use only for relevant announcements.',parameters:{type:'object',properties:{message:{type:'string',maxLength:180}},required:['message'],additionalProperties:false}}},
   {type:'function',function:{name:'run_safe_server_command',description:'Run only a predefined harmless server command. Never invent arbitrary commands.',parameters:{type:'object',properties:{command:{type:'string',enum:['list','time day','time night','weather clear','weather rain']}},required:['command'],additionalProperties:false}}},
   {type:'function',function:{name:'move_bot_near',description:'Move the bot near a visible online player, within a short distance.',parameters:{type:'object',properties:{player:{type:'string'},distance:{type:'integer',minimum:2,maximum:8}},required:['player','distance'],additionalProperties:false}}},
+  {type:'function',function:{name:'get_recent_errors',description:'Read recent bot errors and warnings.',parameters:{type:'object',properties:{},additionalProperties:false}}},
+  {type:'function',function:{name:'get_recent_events',description:'Read recent bot events for diagnosis.',parameters:{type:'object',properties:{},additionalProperties:false}}},
   {type:'function',function:{name:'inspect_block',description:'Read a nearby block by relative offset from bot position.',parameters:{type:'object',properties:{x:{type:'integer',minimum:-8,maximum:8},y:{type:'integer',minimum:-5,maximum:5},z:{type:'integer',minimum:-8,maximum:8}},required:['x','y','z'],additionalProperties:false}}}
 ];
 async function executeBrainTool(name,args) {
   const bot=state.bot;
   if(name==='get_game_status') return gameSnapshot();
+  if(name==='get_recent_errors') return state.errors.slice(-60);
+  if(name==='get_recent_events') return state.events.slice(-80);
   if(!bot||!state.connected) throw new Error('Minecraft bot is not connected.');
   if(name==='send_server_message') {
     const msg=String(args.message||'').replace(/[\r\n§]/g,' ').trim().slice(0,180);
@@ -262,7 +266,7 @@ async function runAdminBrain(request) {
   return 'I stopped after the safe tool-call limit. Please narrow the task.';
 }
 function requireAdmin(req,res,next) {
-  const expected=cfg.adminToken,supplied=(req.get('authorization')||'').replace(/^Bearer\\s+/i,'');
+  const expected=cfg.adminToken,supplied=(req.get('authorization')||'').replace(/^Bearer\s+/i,'');
   const a=Buffer.from(supplied),b=Buffer.from(expected);
   if(!expected||a.length!==b.length||!crypto.timingSafeEqual(a,b)) return res.status(401).json({error:'Unauthorized'});
   next();
