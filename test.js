@@ -153,3 +153,10 @@ test('mining live safety check blocks wrong block, low vitals, hostile and hazar
  assert.ok(r.reasons.length>=5);
  assert.equal(r.executionEnabled,false);
 });
+
+test('mining live safety check rejects unloaded or missing target blocks',()=>{
+ const r=checkMiningTargetSafety({target:{x:2,y:64,z:0},blockName:null,sourceBlocks:['stone'],origin:{x:0,y:64,z:0},health:20,food:20,threats:[],hazards:[],dimension:'overworld'});
+ assert.equal(r.safe,false);
+ assert.match(r.reasons.join(' '),/target block no longer matches/i);
+ assert.equal(r.executionEnabled,false);
+});
