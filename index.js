@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { parseAIBlueprint } = require('./lib/ai-blueprint');
+const { createBuildLock } = require('./lib/build-lock');
 
 const env = process.env;
 const cfg = {
@@ -58,6 +59,7 @@ app.use((req,res,next)=>{
   next();
 });
 app.use(express.json({ limit: '16kb' }));
+const buildLock=createBuildLock();
 const state = {
   connected:false, startedAt:Date.now(), lastSpawnAt:null, lastDisconnect:null,
   reconnectAttempts:0, errors:[], events:[], chat:[], bot:null, mcData:null,
@@ -681,7 +683,7 @@ app.get('/health',(_req,res)=>res.json({status:state.connected?'connected':'disc
 app.get('/api/public/status',(_req,res)=>{const s=gameSnapshot();delete s.inventory;res.json(s);});
 app.use('/api/admin',adminRateLimit);
 app.get('/api/admin/status',requireAdmin,(_req,res)=>res.json({game:gameSnapshot(),recentErrors:state.errors.slice(-30),recentEvents:state.events.slice(-40),recentChat:state.chat.slice(-40)}));
-app.get('/api/admin/metrics',requireAdmin,(_req,res)=>res.json({aiUsage:currentAIUsage(),aiDailyCallLimit:cfg.aiDailyCallLimit,aiProviderDailyLimit:cfg.aiProviderDailyLimit,uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),connected:state.connected,reconnectAttempts:state.reconnectAttempts,lastSpawnAt:state.lastSpawnAt,lastDisconnect:state.lastDisconnect,lastAIProvider:state.lastAIProvider||null,configuredAIProviders:['gemini','groq','openrouter'].filter(n=>({gemini:cfg.geminiKey,groq:cfg.groqKey,openrouter:cfg.openrouterKey}[n])),aiPlayersInMemory:state.playerMemory.size,persistentPlayerMemory:cfg.playerMemoryPersist,worldMemorySnapshots:state.worldMemory.length,learnedStrategies:state.strategies.length,knowledgeEntries:state.knowledge.length,adminBrainBusy:state.adminBrainBusy,errorCount:state.errors.length,eventCount:state.events.length,agentRuns:state.agentRuns.length,activeAgentTasks:state.agentRuns.filter(t=>t.status==='running'||t.status==='queued').length,buildProposalCount:state.buildProposals.length,pendingBuildProposals:state.buildProposals.filter(p=>p.status==='pending_approval').length,completedBuildProposals:state.buildProposals.filter(p=>p.status==='completed').length,interruptedBuildProposals:state.buildProposals.filter(p=>p.status==='interrupted').length}));
+app.get('/api/admin/metrics',requireAdmin,(_req,res)=>res.json({aiUsage:currentAIUsage(),aiDailyCallLimit:cfg.aiDailyCallLimit,aiProviderDailyLimit:cfg.aiProviderDailyLimit,uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),connected:state.connected,reconnectAttempts:state.reconnectAttempts,lastSpawnAt:state.lastSpawnAt,lastDisconnect:state.lastDisconnect,lastAIProvider:state.lastAIProvider||null,configuredAIProviders:['gemini','groq','openrouter'].filter(n=>({gemini:cfg.geminiKey,groq:cfg.groqKey,openrouter:cfg.openrouterKey}[n])),aiPlayersInMemory:state.playerMemory.size,persistentPlayerMemory:cfg.playerMemoryPersist,worldMemorySnapshots:state.worldMemory.length,learnedStrategies:state.strategies.length,knowledgeEntries:state.knowledge.length,adminBrainBusy:state.adminBrainBusy,buildExecutionBusy:buildLock.isBusy(),activeBuildId:buildLock.activeId(),errorCount:state.errors.length,eventCount:state.events.length,agentRuns:state.agentRuns.length,activeAgentTasks:state.agentRuns.filter(t=>t.status==='running'||t.status==='queued').length,buildProposalCount:state.buildProposals.length,pendingBuildProposals:state.buildProposals.filter(p=>p.status==='pending_approval').length,completedBuildProposals:state.buildProposals.filter(p=>p.status==='completed').length,interruptedBuildProposals:state.buildProposals.filter(p=>p.status==='interrupted').length}));
 app.get('/api/admin/survival/assessment',requireAdmin,(_req,res)=>{
   const snap=gameSnapshot();if(!snap.connected)return res.json({connected:false,recommendation:'Minecraft bot is disconnected.'});
   const threats=(snap.nearbyEntities||[]).filter(e=>HOSTILE_MOBS.has(String(e.name||'').toLowerCase().replaceAll(' ','_'))).sort((a,b)=>a.distance-b.distance);
@@ -792,19 +794,26 @@ app.post('/api/admin/build/proposals/:id/approve',requireAdmin,async(req,res)=>{
   if(!proposal)return res.status(404).json({error:'Build proposal not found.'});
   if(proposal.status!=='pending_approval')return res.status(409).json({error:'Proposal is not awaiting approval.',status:proposal.status});
   if(proposal.dependsOn){const previous=state.buildProposals.find(p=>p.id===proposal.dependsOn);if(!previous||previous.status!=='completed')return res.status(409).json({error:'Complete the previous stage before approving this one.',requiredStage:previous&&previous.stage,requiredStatus:previous&&previous.status});}
-  proposal.status='approved';proposal.approvedAt=new Date().toISOString();
-  await saveBuildProposals();
+  const release=buildLock.acquire(proposal.id);
+  if(!release)return res.status(409).json({error:'Another build is already executing. Wait for it to finish before approving another proposal.',activeBuildId:buildLock.activeId()});
   try{
-    const result=await executeApprovedBuild(proposal);
-    record('INFO','Approved build completed: '+proposal.id+' ('+result.placed+' blocks)');
+    proposal.status='approved';proposal.approvedAt=new Date().toISOString();
     await saveBuildProposals();
-    res.json({ok:true,proposal,result});
+    try{
+      const result=await executeApprovedBuild(proposal);
+      record('INFO','Approved build completed: '+proposal.id+' ('+result.placed+' blocks)');
+      await saveBuildProposals();
+      res.json({ok:true,proposal,result});
+    }catch(e){
+      proposal.status=proposal.placed>0?'partial_failure':'failed';proposal.error=e.message;proposal.updatedAt=new Date().toISOString();
+      await saveBuildProposals();
+      record('WARN','Approved build stopped: '+proposal.id+' after '+proposal.placed+' blocks: '+e.message);
+      res.status(409).json({ok:false,proposal,error:e.message});
+    }
   }catch(e){
-    proposal.status=proposal.placed>0?'partial_failure':'failed';proposal.error=e.message;proposal.updatedAt=new Date().toISOString();
-    await saveBuildProposals();
-    record('WARN','Approved build stopped: '+proposal.id+' after '+proposal.placed+' blocks: '+e.message);
-    res.status(409).json({ok:false,proposal,error:e.message});
-  }
+    record('ERROR','Build approval persistence failed: '+e.message);
+    res.status(500).json({error:'Could not safely persist build approval. No new placement was started.'});
+  }finally{release();}
 });
 app.post('/api/admin/build/proposals/:id/cancel',requireAdmin,async(req,res)=>{
   const proposal=state.buildProposals.find(p=>p.id===req.params.id);
