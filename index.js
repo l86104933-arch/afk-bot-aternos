@@ -83,10 +83,12 @@ const agentRunsFile=path.join(cfg.knowledgeDir,'agent-runs.json');
 const playerMemoryFile=path.join(cfg.knowledgeDir,'player-memory.json');
 const worldMemoryFile=path.join(cfg.knowledgeDir,'world-memory.json');
 const strategiesFile=path.join(cfg.knowledgeDir,'strategies.json');
+const buildProposalsFile=path.join(cfg.knowledgeDir,'build-proposals.json');
 let strategySaveChain=Promise.resolve();
 let agentSaveChain=Promise.resolve();
 let playerMemorySaveChain=Promise.resolve();
 let worldMemorySaveChain=Promise.resolve();
+let buildProposalsSaveChain=Promise.resolve();
 async function saveAgentRuns(){
   const snapshot=state.agentRuns.slice(-30).map(t=>({...t,events:(t.events||[]).slice(-80)}));
   agentSaveChain=agentSaveChain.catch(()=>{}).then(async()=>{
@@ -547,6 +549,34 @@ async function runAdminBrain(request,task=null) {
   }
   return 'I stopped after the safe tool-call limit. Please narrow the task.';
 }
+async function saveBuildProposals(){
+  const snapshot=state.buildProposals.slice(-50).map(p=>({...p,blocks:Array.isArray(p.blocks)?p.blocks:[]}));
+  buildProposalsSaveChain=buildProposalsSaveChain.catch(()=>{}).then(async()=>{
+    await fs.promises.mkdir(cfg.knowledgeDir,{recursive:true});
+    const temp=buildProposalsFile+'.tmp';
+    await fs.promises.writeFile(temp,JSON.stringify(snapshot,null,2),'utf8');
+    await fs.promises.rename(temp,buildProposalsFile);
+  });
+  try{await buildProposalsSaveChain;}catch(e){record('WARN','Build proposal history could not be persisted: '+e.message);}
+}
+async function loadBuildProposals(){
+  try{
+    const saved=JSON.parse(await fs.promises.readFile(buildProposalsFile,'utf8'));
+    if(Array.isArray(saved))state.buildProposals=saved.filter(p=>p&&typeof p.id==='string'&&Array.isArray(p.blocks)).slice(-50);
+    for(const p of state.buildProposals){
+      if(['pending_approval','approved','executing'].includes(p.status)){
+        p.status='interrupted';p.error='Build was not running after process restart; create a fresh preview before building.';p.updatedAt=new Date().toISOString();
+      }
+    }
+  }catch(e){if(e.code!=='ENOENT')record('WARN','Build proposal history load failed: '+e.message);}
+  record('INFO','Build proposal history loaded: '+state.buildProposals.length+' records');
+  await saveBuildProposals();
+}
+function buildMaterialSummary(blocks,bot){
+  const required={};for(const b of blocks)required[b.block]=(required[b.block]||0)+1;
+  const inventory=bot.inventory.items();
+  return {totalBlocks:blocks.length,materials:Object.entries(required).map(([name,needed])=>({name,needed,available:inventory.filter(i=>i.name===name).reduce((n,i)=>n+i.count,0)})),bounds:{minX:Math.min(...blocks.map(b=>b.x)),maxX:Math.max(...blocks.map(b=>b.x)),minY:Math.min(...blocks.map(b=>b.y)),maxY:Math.max(...blocks.map(b=>b.y)),minZ:Math.min(...blocks.map(b=>b.z)),maxZ:Math.max(...blocks.map(b=>b.z))}};
+}
 function validateBuildBlocks(blocks,bot){
   if(!Array.isArray(blocks)||blocks.length<1||blocks.length>16)throw new Error('A build must contain 1-16 blocks.');
   if(!bot||!bot.entity)throw new Error('Minecraft bot is not ready.');
@@ -644,21 +674,23 @@ app.post('/api/admin/build/templates/preview',requireAdmin,(req,res)=>{
     if(!Number.isInteger(x)||!Number.isInteger(y)||!Number.isInteger(z))return res.status(400).json({error:'Anchor x, y and z must be integers.'});
     const blocks=validateBuildBlocks(template.make(x,y,z,block),bot);
     const proposal={id:crypto.randomUUID(),name:template.label,template:id,dimension:bot.game.dimension,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'pending_approval',placed:0,blocks};
-    state.buildProposals.push(proposal);if(state.buildProposals.length>20)state.buildProposals.shift();
+    state.buildProposals.push(proposal);if(state.buildProposals.length>50)state.buildProposals.shift();
+    await saveBuildProposals();
     record('INFO','Template preview created; awaiting approval: '+proposal.id);
-    res.status(201).json({ok:true,proposal,approvalRequired:true});
+    res.status(201).json({ok:true,proposal,summary:buildMaterialSummary(blocks,bot),approvalRequired:true});
   }catch(e){res.status(400).json({error:e.message});}
 });
-app.get('/api/admin/build/proposals',requireAdmin,(_req,res)=>res.json({proposals:state.buildProposals.slice(-20)}));
+app.get('/api/admin/build/proposals',requireAdmin,(_req,res)=>res.json({proposals:state.buildProposals.slice(-50),count:state.buildProposals.length}));
 app.post('/api/admin/build/proposals',requireAdmin,(req,res)=>{
   try{
     const bot=state.bot;if(!bot||!state.connected||!bot.entity)return res.status(503).json({error:'Minecraft bot is not connected.'});
     const name=String(req.body&&req.body.name||'Manual blueprint').trim().slice(0,80)||'Manual blueprint';
     const blocks=validateBuildBlocks(req.body&&req.body.blocks,bot);
     const proposal={id:crypto.randomUUID(),name,dimension:bot.game.dimension,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'pending_approval',placed:0,blocks};
-    state.buildProposals.push(proposal);if(state.buildProposals.length>20)state.buildProposals.shift();
+    state.buildProposals.push(proposal);if(state.buildProposals.length>50)state.buildProposals.shift();
+    await saveBuildProposals();
     record('INFO','Build proposal created; awaiting explicit admin approval: '+proposal.id);
-    res.status(201).json({ok:true,proposal,approvalRequired:true});
+    res.status(201).json({ok:true,proposal,summary:buildMaterialSummary(blocks,bot),approvalRequired:true});
   }catch(e){res.status(400).json({error:e.message});}
 });
 app.post('/api/admin/build/proposals/:id/approve',requireAdmin,async(req,res)=>{
@@ -666,15 +698,26 @@ app.post('/api/admin/build/proposals/:id/approve',requireAdmin,async(req,res)=>{
   if(!proposal)return res.status(404).json({error:'Build proposal not found.'});
   if(proposal.status!=='pending_approval')return res.status(409).json({error:'Proposal is not awaiting approval.',status:proposal.status});
   proposal.status='approved';proposal.approvedAt=new Date().toISOString();
+  await saveBuildProposals();
   try{
     const result=await executeApprovedBuild(proposal);
     record('INFO','Approved build completed: '+proposal.id+' ('+result.placed+' blocks)');
+    await saveBuildProposals();
     res.json({ok:true,proposal,result});
   }catch(e){
     proposal.status=proposal.placed>0?'partial_failure':'failed';proposal.error=e.message;proposal.updatedAt=new Date().toISOString();
+    await saveBuildProposals();
     record('WARN','Approved build stopped: '+proposal.id+' after '+proposal.placed+' blocks: '+e.message);
     res.status(409).json({ok:false,proposal,error:e.message});
   }
+});
+app.post('/api/admin/build/proposals/:id/cancel',requireAdmin,async(req,res)=>{
+  const proposal=state.buildProposals.find(p=>p.id===req.params.id);
+  if(!proposal)return res.status(404).json({error:'Build proposal not found.'});
+  if(proposal.status!=='pending_approval')return res.status(409).json({error:'Only pending proposals can be cancelled.',status:proposal.status});
+  proposal.status='cancelled';proposal.updatedAt=new Date().toISOString();
+  await saveBuildProposals();record('INFO','Pending build proposal cancelled: '+proposal.id);
+  res.json({ok:true,proposal});
 });
 app.get('/api/admin/world-memory',requireAdmin,(_req,res)=>res.json({count:state.worldMemory.length,snapshots:state.worldMemory.slice(-100)}));
 app.get('/api/admin/strategies',requireAdmin,(_req,res)=>res.json({count:state.strategies.length,items:state.strategies.slice(-100)}));
@@ -773,4 +816,4 @@ process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
 record('INFO','AYUSH SMP AI Bot v5.0.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
-void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns(),loadPlayerMemory(),loadWorldMemory(),loadStrategies()]).finally(()=>createBot());
+void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns(),loadPlayerMemory(),loadWorldMemory(),loadStrategies(),loadBuildProposals()]).finally(()=>createBot());
