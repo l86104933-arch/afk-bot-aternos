@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main]
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: validate-${{ github.ref }}
   cancel-in-progress: true
@@ -15,6 +15,22 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  safe-dependency-maintenance:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
         with:
           persist-credentials: true
       - uses: actions/setup-node@v5
@@ -22,12 +38,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Apply non-breaking dependency security fixes
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Apply semver-compatible security fixes only
         run: npm audit fix || true
-      - run: npm test
-      - name: Commit tested lockfile security updates
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Verify tests after dependency updates
+        run: npm test
+      - name: Commit tested lockfile updates
         shell: bash
         run: |
           if ! git diff --quiet -- package-lock.json; then
