@@ -582,6 +582,29 @@ function buildVisualization(blocks){
   const layers=ys.map(y=>({y,rows:Array.from({length:maxZ-minZ+1},(_,ri)=>{const z=maxZ-ri;return {z,cells:Array.from({length:maxX-minX+1},(_,xi)=>{const b=blocks.find(v=>v.x===minX+xi&&v.y===y&&v.z===z);return b?symbols[materials.indexOf(b.block)]:'.';}).join('')}})}));
   return {view:'top-down per Y layer',bounds:{minX,maxX,minZ,maxZ,minY:ys[0],maxY:ys[ys.length-1]},layers,legend,legendNote:'. = empty space; symbols identify block material'};
 }
+function createSmartBuildPlan(input,bot){
+  if(!Array.isArray(input)||input.length<1||input.length>64)throw new Error('Smart plan accepts 1-64 blocks.');
+  const ordered=input.map(b=>({x:Number(b&&b.x),y:Number(b&&b.y),z:Number(b&&b.z),block:String(b&&b.block||'').toLowerCase()})).sort((a,b)=>a.y-b.y||a.x-b.x||a.z-b.z);
+  const seen=new Set();
+  for(const b of ordered){const key=b.x+','+b.y+','+b.z;if(seen.has(key))throw new Error('Duplicate target coordinate: '+key);seen.add(key);}
+  const allowedChunks=[];
+  for(let i=0;i<ordered.length;i+=16)allowedChunks.push(validateBuildBlocks(ordered.slice(i,i+16),bot));
+  const all=allowedChunks.flat();
+  const planned=new Set(all.map(b=>b.x+','+b.y+','+b.z));
+  const conflicts=[],unsupported=[];
+  for(const b of all){
+    const pos=new (bot.entity.position.constructor)(b.x,b.y,b.z),target=bot.blockAt(pos);
+    if(!target||target.name!=='air')conflicts.push({x:b.x,y:b.y,z:b.z,found:target&&target.name||'unknown'});
+    const belowKey=b.x+','+(b.y-1)+','+b.z;
+    const below=bot.blockAt(new (bot.entity.position.constructor)(b.x,b.y-1,b.z));
+    if((!below||below.boundingBox!=='block')&&!planned.has(belowKey))unsupported.push({x:b.x,y:b.y,z:b.z});
+  }
+  const total={};for(const b of all)total[b.block]=(total[b.block]||0)+1;
+  const inventory=bot.inventory.items();
+  const materials=Object.entries(total).map(([name,needed])=>{const available=inventory.filter(i=>i.name===name).reduce((n,i)=>n+i.count,0);return{name,needed,available,shortage:Math.max(0,needed-available)};});
+  const stages=allowedChunks.map((blocks,index)=>({stage:index+1,totalStages:allowedChunks.length,blocks,materials:buildMaterialSummary(blocks,bot).materials,placementOrder:'bottom-up; then X/Z coordinate'}));
+  return {totalBlocks:all.length,totalStages:stages.length,dimension:bot.game.dimension,materials,stages,warnings:{occupiedTargets:conflicts,missingSupport:unsupported,insufficientMaterials:materials.filter(m=>m.shortage>0)},readyForProposal:conflicts.length===0&&unsupported.length===0&&materials.every(m=>m.shortage===0),note:'Planning only: no blocks are placed and no proposal is approved by this endpoint.'};
+}
 function buildMaterialSummary(blocks,bot){
   const required={};for(const b of blocks)required[b.block]=(required[b.block]||0)+1;
   const inventory=bot.inventory.items();
@@ -713,6 +736,13 @@ app.post('/api/admin/build/staged-preview',requireAdmin,async(req,res)=>{
     await saveBuildProposals();
     record('INFO','Staged build plan created: '+groupId+' ('+stageCount+' stages)');
     res.status(201).json({ok:true,stageGroup:groupId,stageCount,approvalRequired:true,stages:created.map(p=>({id:p.id,stage:p.stage,stageCount:p.stageCount,dependsOn:p.dependsOn,status:p.status,summary:buildMaterialSummary(p.blocks,bot)})),note:'Approve stages individually in order. Each stage remains pending until separately approved.'});
+  }catch(e){res.status(400).json({error:e.message});}
+});
+app.post('/api/admin/build/smart-plan',requireAdmin,(req,res)=>{
+  try{
+    const bot=state.bot;if(!bot||!state.connected||!bot.entity)return res.status(503).json({error:'Minecraft bot is not connected.'});
+    const plan=createSmartBuildPlan(req.body&&req.body.blocks,bot);
+    res.json({ok:true,plan});
   }catch(e){res.status(400).json({error:e.message});}
 });
 app.get('/api/admin/build/proposals/:id/visualization',requireAdmin,(req,res)=>{
@@ -857,5 +887,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v5.8.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v5.9.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
 void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns(),loadPlayerMemory(),loadWorldMemory(),loadStrategies(),loadBuildProposals()]).finally(()=>createBot());
