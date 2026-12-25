@@ -27,6 +27,12 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 
 - Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
 
+## Resource Manager (v6.2.0)
+
+- `GET /api/admin/resources/status` returns a read-only inventory summary for the connected bot.
+- `POST /api/admin/resources/plan` accepts the same `{ "blocks": [...] }` blueprint shape as the Smart Build Planner and returns exact inventory shortages plus suggested gathering targets for supported materials.
+- The dashboard Resource Manager can refresh inventory or analyze the current Smart Blueprint. This is planning only: it does not pathfind, mine, craft, move items or place blocks. Gathering hints are not exact recipe/yield calculations.
+
 ## Serialized build execution (v6.1.0)
 
 - Only one approved build proposal can execute at a time. Concurrent approval requests receive HTTP 409 with the active proposal ID; this prevents overlapping equip/place actions from competing for the bot.
