@@ -72,6 +72,7 @@ function record(level,message,meta={}) {
 }
 function every(fn,ms) { const id=setInterval(()=>{try{if(state.connected) fn();}catch(e){record('ERROR','Interval failed: '+e.message);}},ms); state.intervals.add(id); return id; }
 const knowledgeFile=path.join(cfg.knowledgeDir,'knowledge.json');
+const aiUsageFile=path.join(cfg.knowledgeDir,'ai-usage.json');
 async function loadKnowledge(){try{const raw=await fs.promises.readFile(knowledgeFile,'utf8');const parsed=JSON.parse(raw);state.knowledge=Array.isArray(parsed)?parsed.slice(-500):[];}catch(e){if(e.code!=='ENOENT')record('WARN','Knowledge load failed: '+e.message);}state.knowledgeLoaded=true;record('INFO','Knowledge base loaded: '+state.knowledge.length+' entries');}
 async function saveKnowledge(){await fs.promises.mkdir(cfg.knowledgeDir,{recursive:true});const temp=knowledgeFile+'.tmp';await fs.promises.writeFile(temp,JSON.stringify(state.knowledge.slice(-500),null,2),'utf8');await fs.promises.rename(temp,knowledgeFile);}
 function relevantKnowledge(query,limit=5){const terms=String(query||'').toLowerCase().split(/[^a-z0-9]+/).filter(x=>x.length>2);return state.knowledge.map(k=>({...k,score:terms.reduce((n,t)=>n+((k.title+' '+k.content).toLowerCase().includes(t)?1:0),0)})).filter(k=>k.score>0).sort((a,b)=>b.score-a.score).slice(0,limit).map(({id,title,sourceUrl,content})=>({id,title,sourceUrl,content:content.slice(0,1800)}));}
@@ -276,8 +277,10 @@ async function askPlayerAI(username,question) {
   } catch(e){record('ERROR','Player AI failed: '+e.message);sendChat(username+': AI thoda busy hai, baad mein try karo.');}
   finally {state.aiBusy.delete(username);}
 }
-function currentAIUsage(){const day=new Date().toISOString().slice(0,10);if(state.aiUsage.day!==day)state.aiUsage={day,total:0,providers:{},failures:0};return state.aiUsage;}
-function reserveAIRequest(provider){const usage=currentAIUsage();const used=usage.providers[provider]||0;if(usage.total>=cfg.aiDailyCallLimit)throw new Error('Daily AI request budget exhausted ('+cfg.aiDailyCallLimit+'). Resets at 00:00 UTC.');if(used>=cfg.aiProviderDailyLimit)throw new Error(provider+' daily request limit reached ('+cfg.aiProviderDailyLimit+').');usage.total++;usage.providers[provider]=used+1;}
+function loadAIUsage(){try{const saved=JSON.parse(fs.readFileSync(aiUsageFile,'utf8'));const day=new Date().toISOString().slice(0,10);if(saved&&saved.day===day&&Number.isInteger(saved.total)&&saved.total>=0&&saved.providers&&typeof saved.providers==='object'){state.aiUsage={day,total:saved.total,providers:saved.providers,failures:Number.isInteger(saved.failures)&&saved.failures>=0?saved.failures:0};}}catch(e){if(e.code!=='ENOENT')record('WARN','AI usage history load failed: '+e.message);}currentAIUsage();record('INFO','AI usage guard loaded: '+state.aiUsage.total+' calls for '+state.aiUsage.day);}
+function saveAIUsage(){try{fs.mkdirSync(cfg.knowledgeDir,{recursive:true});const temp=aiUsageFile+'.tmp';fs.writeFileSync(temp,JSON.stringify(state.aiUsage),'utf8');fs.renameSync(temp,aiUsageFile);}catch(e){record('WARN','AI usage history could not be persisted: '+e.message);}}
+function currentAIUsage(){const day=new Date().toISOString().slice(0,10);if(state.aiUsage.day!==day){state.aiUsage={day,total:0,providers:{},failures:0};saveAIUsage();}return state.aiUsage;}
+function reserveAIRequest(provider){const usage=currentAIUsage();const used=usage.providers[provider]||0;if(usage.total>=cfg.aiDailyCallLimit)throw new Error('Daily AI request budget exhausted ('+cfg.aiDailyCallLimit+'). Resets at 00:00 UTC.');if(used>=cfg.aiProviderDailyLimit)throw new Error(provider+' daily request limit reached ('+cfg.aiProviderDailyLimit+').');usage.total++;usage.providers[provider]=used+1;saveAIUsage();}
 async function callModel(messages,tools,providerOverride) {
   const selectedProvider=providerOverride||cfg.aiProvider;
   const providers=[];
@@ -464,5 +467,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v4.2.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
-void loadKnowledge().finally(()=>createBot());
+record('INFO','AYUSH SMP AI Bot v4.3.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage)]).finally(()=>createBot());
