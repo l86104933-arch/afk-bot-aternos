@@ -1,4 +1,4 @@
-# AYUSH SMP Secret AI Minecraft Bot
+# AYUSH SMP AI Minecraft Bot
 
 Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adaptive hostile-mob combat, multi-provider AI routing, diagnostics and Discord alerts.
 
@@ -26,6 +26,13 @@ Copy `.env.example` as a reference and set MC_HOST, MC_PORT, MC_VERSION, BOT_USE
 Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for alerts. Keep all secrets only in Railway Variables.
 
 - Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
+
+## AI Structure Designer (v6.0.0)
+
+- The protected dashboard includes an AI Structure Designer. Describe a compact build and a configured free-tier provider returns a bounded JSON blueprint (maximum 64 blocks) plus a live smart-plan report for materials, occupied targets and support.
+- AI output is treated as untrusted: coordinates are restricted to a small box near the bot, duplicate coordinates and non-allowlisted blocks are rejected, and the normal smart planner rechecks the result.
+- Design is planning-only. The dashboard's separate Create pending build proposal(s) action saves a proposal but does not place blocks. Every build still requires explicit admin approval; multi-stage builds require approval stage by stage. No paid AI provider or API is introduced.
+- POST /api/admin/build/ai-design accepts { "goal": "..." } and returns { name, origin, blocks, plan, approvalRequired }. It requires a connected bot and at least one configured free-tier provider. The existing POST /api/admin/build/smart-plan remains available for manually supplied blueprints.
 
 ## Control center, survival intelligence, exploration and approved builder (v5.5.0)
 
