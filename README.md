@@ -28,4 +28,6 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 - Aternos ports may change; automated clients can be disconnected and uptime is not guaranteed.
 - No arbitrary shell, OP, ban, kick, permission, file or destructive commands.
 - Aternos console logs are not available automatically; a separately authorized log forwarder is required.
+- Admin API responses include no-store/security headers and are rate-limited to 60 requests per IP per minute; only one admin AI request runs at a time.
+- `GET /api/admin/metrics` (Bearer `ADMIN_API_TOKEN`) reports uptime, reconnects, last spawn/disconnect, AI provider, and in-memory diagnostics counts without exposing secrets.
 - Rotate credentials ever exposed in old Git history.
