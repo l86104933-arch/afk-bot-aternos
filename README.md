@@ -28,6 +28,8 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 - Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
 
 ## Control center, survival intelligence, exploration and approved builder (v5.4.0)
+
+The builder persistence handlers run asynchronously and save verified placement progress after each block; an interrupted build is never silently resumed.
 - The root URL (`/`) now serves a responsive admin control center. Enter `ADMIN_API_TOKEN` in the page to load metrics, survival assessment, world snapshots, agent tasks and strategy history. The token is stored in that browser's local storage; do not use this on a shared device.
 - `GET /api/admin/survival/assessment` returns a read-only health, hunger and nearby-hostile assessment.
 - `GET /api/admin/explore/nearby?target=ores|ancient_debris|village_blocks` performs a bounded 24-block read-only scan (up to 20 matches). It does not mine, move, or change blocks.
