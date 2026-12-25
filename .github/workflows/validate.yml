@@ -19,6 +19,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Resolve patched compatible dependency versions
+        run: npm install --package-lock-only --ignore-scripts
       - run: npm ci
       - run: npm test
 
