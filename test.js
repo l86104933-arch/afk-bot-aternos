@@ -144,7 +144,7 @@ test('mining planner blocks review when every target is unsafe',()=>{const m=cre
 
 test('mining live safety check approves only a nearby valid target with safe vitals',()=>{
  const r=checkMiningTargetSafety({target:{x:2,y:64,z:0},blockName:'stone',sourceBlocks:['stone'],origin:{x:0,y:64,z:0},health:20,food:20,threats:[],hazards:[],dimension:'overworld'});
- assert.equal(r.safe,false); // Must be rechecked at the exact block; mining is never authorized.
+ assert.equal(r.safe,true); // A clear check is informational only, never mining authorization.
  assert.equal(r.reasons.length,0);
  assert.equal(r.executionEnabled,false);
 });
