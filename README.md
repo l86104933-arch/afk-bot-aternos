@@ -11,7 +11,7 @@ Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adap
 ## Features
 - Exponential auto-reconnect; no periodic leave/rejoin cycle.
 - Anti-AFK, look-around, optional sneak/jump and pathfinder movement.
-- Optional mob avoidance; adaptive hostile combat with target filtering, best available sword/axe selection, approach and low-health retreat.
+- Optional mob avoidance; adaptive hostile combat with target filtering, best available sword/axe selection, approach and low-health retreat. The smart survival planner (enabled by default; set `SMART_SURVIVAL=false` to disable) checks every 2.5 seconds and, at 8 HP or lower, retreats from a nearby hostile mob instead of initiating combat. Auto-eat now also checks inventory every 5 seconds when `AUTO_EAT=true`.
 - Auto-eat, bed-sleep, auto-login/register, optional repeating chat and Discord connection/error alerts.
 - AI chat companion and secured admin diagnostics brain.
 - Zero-cost API routing only: Gemini API Free tier, Groq Free plan, and OpenRouter `openrouter/free` (or model IDs ending `:free`). `AI_PROVIDER=auto` tries configured free providers; paid OpenRouter model IDs are blocked.
