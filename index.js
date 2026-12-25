@@ -280,8 +280,9 @@ async function callModel(messages,tools,providerOverride) {
   if((selectedProvider==='auto'||selectedProvider==='gemini')&&cfg.geminiKey) providers.push({name:'gemini',url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',key:cfg.geminiKey,model:cfg.geminiModel});
   if((selectedProvider==='auto'||selectedProvider==='groq')&&cfg.groqKey) providers.push({name:'groq',url:'https://api.groq.com/openai/v1/chat/completions',key:cfg.groqKey,model:cfg.groqModel});
   if((selectedProvider==='auto'||selectedProvider==='openrouter')&&cfg.openrouterKey) {
-    if(cfg.openrouterModel!=='openrouter/free'&&!cfg.openrouterModel.endsWith(':free')) throw new Error('OpenRouter model must be openrouter/free or end with :free. Paid models are blocked.');
-    providers.push({name:'openrouter',url:'https://openrouter.ai/api/v1/chat/completions',key:cfg.openrouterKey,model:cfg.openrouterModel,freeOnly:true});
+    const isFreeModel=cfg.openrouterModel==='openrouter/free'||cfg.openrouterModel.endsWith(':free');
+    if(!isFreeModel){if(selectedProvider==='openrouter')throw new Error('OpenRouter model must be openrouter/free or end with :free. Paid models are blocked.');record('WARN','Skipping OpenRouter because configured model is not marked free.');}
+    else providers.push({name:'openrouter',url:'https://openrouter.ai/api/v1/chat/completions',key:cfg.openrouterKey,model:cfg.openrouterModel,freeOnly:true});
   }
   if(!providers.length) throw new Error('Configure at least one AI provider API key.');
   let lastError;
