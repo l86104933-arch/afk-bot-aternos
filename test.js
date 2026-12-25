@@ -102,3 +102,38 @@ test('resource scout rejects unsupported materials with no source list', () => {
   assert.deepEqual(getSourceBlocks('diamond_sword'), []);
   assert.deepEqual(getSourceBlocks(''), []);
 });
+
+const { createMiningMissionPlan } = require('./lib/mining-mission');
+
+test('mining mission planner ranks nearby valid source targets and keeps execution disabled', () => {
+  const mission = createMiningMissionPlan({
+    material: 'oak_planks', sourceBlocks: ['oak_log', 'oak_wood'],
+    origin: { x: 0, y: 64, z: 0 }, dimension: 'overworld', radius: 24, health: 20, food: 20,
+    targets: [
+      { block: 'oak_log', position: { x: 8, y: 64, z: 0 }, distance: 8 },
+      { block: 'diamond_ore', position: { x: 1, y: 64, z: 0 }, distance: 1 },
+      { block: 'oak_wood', position: { x: 3, y: 64, z: 0 }, distance: 3 }
+    ]
+  });
+  assert.equal(mission.status, 'planned_only');
+  assert.equal(mission.suggestedFirstTarget.distance, 3);
+  assert.equal(mission.targetCount, 2);
+  assert.equal(mission.execution.enabled, false);
+  assert.equal(mission.safety.readyForManualReview, true);
+});
+
+test('mining mission planner warns about low health, hunger and empty scans', () => {
+  const mission = createMiningMissionPlan({
+    material: 'glass', sourceBlocks: ['sand'], origin: { x: 0, y: 64, z: 0 },
+    radius: 16, health: 8, food: 5, targets: []
+  });
+  assert.equal(mission.safety.readyForManualReview, false);
+  assert.equal(mission.safety.warnings.length, 3);
+  assert.equal(mission.execution.enabled, false);
+});
+
+test('mining mission planner rejects invalid scan radii and positions', () => {
+  const base = { material: 'stone', sourceBlocks: ['stone'], origin: { x: 0, y: 64, z: 0 }, health: 20, food: 20, targets: [] };
+  assert.throws(() => createMiningMissionPlan({ ...base, radius: 25 }), /Radius/);
+  assert.throws(() => createMiningMissionPlan({ ...base, radius: 24, origin: { x: 0.5, y: 64, z: 0 } }), /finite origin/);
+});
