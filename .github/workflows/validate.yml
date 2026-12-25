@@ -62,4 +62,4 @@ jobs:
         shell: bash
         run: |
           npm audit --json > npm-audit.json || true
-          node -e "const a=require('./npm-audit.json'); const v=a.vulnerabilities||{}; for (const [name,item] of Object.entries(v)) console.log(JSON.stringify({name,severity:item.severity,range:item.range,fixAvailable:item.fixAvailable})); console.log('AUDIT_TOTALS',JSON.stringify(a.metadata?.vulnerabilities||{}));"
+          node -e "const a=require('./npm-audit.json'); const v=a.vulnerabilities||{}; for (const [name,item] of Object.entries(v)) console.log(JSON.stringify({name,severity:item.severity,range:item.range,fixAvailable:item.fixAvailable})); const totals=a.metadata?.vulnerabilities||{}; console.log('AUDIT_TOTALS',JSON.stringify(totals)); if ((totals.high||0)>0 || (totals.critical||0)>0) process.exit(1);"
