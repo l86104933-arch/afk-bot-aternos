@@ -27,6 +27,12 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 
 - Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
 
+## Mining Mission Planner (v6.4.0)
+
+- `POST /api/admin/resources/mission-plan` accepts a supported `material` and a scan `radius` from 8 to 24. It combines nearby loaded source blocks, distance, dimension, health and hunger into a nearest-first gathering mission brief with safety warnings.
+- The dashboard Resource Manager includes **Plan nearby gathering mission**. It returns up to 20 visible targets and a suggested first target; it does not create an executable job.
+- Strictly planning-only: no pathfinding, movement, digging, mining, item pickup, tool equipping or crafting. Re-run the plan after moving or when the world state changes.
+
 ## Nearby Resource Scout (v6.3.0)
 
 - `GET /api/admin/resources/targets?material=oak_planks` scans currently loaded blocks within 24 blocks for supported source blocks (logs, sand, clay, stone, deepslate and andesite).
