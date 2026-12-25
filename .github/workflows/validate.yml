@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main]
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: validate-${{ github.ref }}
   cancel-in-progress: true
@@ -15,13 +15,31 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: true
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Apply non-breaking dependency security fixes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: npm audit fix || true
       - run: npm test
-      - name: Report dependency security advisories
+      - name: Commit tested lockfile security updates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore: apply non-breaking npm security fixes [skip ci]"
+            git push
+          else
+            echo "No semver-compatible lockfile updates available."
+          fi
+      - name: Report remaining dependency advisories
         shell: bash
         run: |
           npm audit --json > npm-audit.json || true
