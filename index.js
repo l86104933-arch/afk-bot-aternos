@@ -283,6 +283,8 @@ async function callModel(messages,tools) {
   if((cfg.aiProvider==='auto'||cfg.aiProvider==='openai')&&cfg.aiKey) providers.push({name:'openai',url:'https://api.openai.com/v1/chat/completions',key:cfg.aiKey,model:cfg.aiModel});
   if((cfg.aiProvider==='auto'||cfg.aiProvider==='deepseek')&&cfg.deepseekKey) providers.push({name:'deepseek',url:'https://api.deepseek.com/chat/completions',key:cfg.deepseekKey,model:cfg.deepseekModel});
   if((cfg.aiProvider==='auto'||cfg.aiProvider==='gemini')&&cfg.geminiKey) providers.push({name:'gemini',url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',key:cfg.geminiKey,model:cfg.geminiModel});
+  if((cfg.aiProvider==='auto'||cfg.aiProvider==='kimi')&&cfg.kimiKey) providers.push({name:'kimi',url:'https://api.moonshot.ai/v1/chat/completions',key:cfg.kimiKey,model:cfg.kimiModel});
+  if((cfg.aiProvider==='auto'||cfg.aiProvider==='claude')&&cfg.claudeKey) providers.push({name:'claude',nativeAnthropic:true,key:cfg.claudeKey,model:cfg.claudeModel});
   if(!providers.length) throw new Error('Configure at least one AI provider API key.');
   let lastError;
   for(const p of providers) { try {
