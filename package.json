@@ -1,6 +1,6 @@
 {
   "name": "minecraft-afk-bot",
-  "version": "6.4.0",
+  "version": "6.5.0",
   "private": true,
   "description": "Mineflayer survival bot with free-tier AI, persistent memory, guarded building, resource mission planning and an admin control center.",
   "main": "index.js",
