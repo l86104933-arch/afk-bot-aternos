@@ -32,11 +32,12 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 - No arbitrary shell, OP, ban, kick, permission, file or destructive commands.
 - Aternos console logs are not available automatically; a separately authorized log forwarder is required.
 - Admin API responses include no-store/security headers and are rate-limited to 60 requests per IP per minute; only one admin AI request runs at a time.
+- Free-tier AI safety guard: `AI_DAILY_CALL_LIMIT` caps all provider attempts per UTC day (default 100), while `AI_PROVIDER_DAILY_LIMIT` caps each provider (default 60). Usage and failed attempts are visible in `/api/admin/metrics`; limits reset at 00:00 UTC. These are local request caps, not provider balance checks, so configure conservatively.
 - `GET /api/admin/metrics` (Bearer `ADMIN_API_TOKEN`) reports uptime, reconnects, last spawn/disconnect, AI provider, and in-memory diagnostics counts without exposing secrets.
 - `GET /api/admin/learn/youtube?q=<search>` searches YouTube videos (requires `YOUTUBE_API_KEY`).
 - `GET /api/admin/learn/web?q=<search>` uses Wikipedia's free search API; no key required.
 - `POST /api/admin/council` with JSON `{ "prompt": "..." }` asks each configured free provider with a different expert role. It makes multiple free-tier requests, so quotas still apply.
 - `POST /api/admin/knowledge` with JSON `{ "title": "...", "sourceUrl": "https://...", "content": "reviewed notes or transcript text..." }` stores reviewed learning; `GET /api/admin/knowledge` lists saved entries; `DELETE /api/admin/knowledge/:id` removes one.
-- Optional variables: `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL`, `YOUTUBE_API_KEY`, `KNOWLEDGE_DIR`. Free tiers have request/token limits and can change; verify active limits in each provider dashboard.
+- Optional variables: `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL`, `YOUTUBE_API_KEY`, `KNOWLEDGE_DIR`, `AI_DAILY_CALL_LIMIT` (default 100), `AI_PROVIDER_DAILY_LIMIT` (default 60). Free tiers have request/token limits and can change; verify active limits in each provider dashboard.
 - YouTube captions are not freely downloadable for every public video through the Data API; caption download is restricted by authorization/access rules. Add only content you have permission to use.
 - Rotate credentials ever exposed in old Git history.
