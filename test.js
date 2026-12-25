@@ -61,3 +61,31 @@ test('build lock release is idempotent and cannot clear a later owner', () => {
   assert.equal(lock.activeId(), null);
   assert.equal(lock.acquire(''), null);
 });
+
+const { createResourcePlan } = require('./lib/resource-plan');
+
+test('resource planner aggregates inventory stacks and calculates shortages', () => {
+  const plan = createResourcePlan(
+    [{ name: 'oak_planks', needed: 20 }, { name: 'glass', needed: 4 }],
+    [{ name: 'oak_planks', count: 12 }, { name: 'oak_planks', count: 3 }, { name: 'sand', count: 8 }]
+  );
+  assert.equal(plan.ready, false);
+  assert.equal(plan.shortageTypes, 2);
+  assert.equal(plan.totalMissingItems, 9);
+  assert.equal(plan.materials[0].available, 15);
+  assert.equal(plan.materials[0].shortage, 5);
+  assert.equal(plan.gatheringPlan[0].targets[0].item, 'oak_log');
+  assert.equal(plan.gatheringPlan[1].targets[0].item, 'sand');
+});
+
+test('resource planner marks fully stocked blueprint ready', () => {
+  const plan = createResourcePlan([{ name: 'stone_bricks', needed: 8 }], [{ name: 'stone_bricks', count: 10 }]);
+  assert.equal(plan.ready, true);
+  assert.equal(plan.totalMissingItems, 0);
+  assert.deepEqual(plan.gatheringPlan, []);
+});
+
+test('resource planner rejects malformed requirements', () => {
+  assert.throws(() => createResourcePlan([{ name: 'stone', needed: -1 }], []), /non-negative/);
+  assert.throws(() => createResourcePlan({}, []), /arrays/);
+});
