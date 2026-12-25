@@ -12,11 +12,12 @@ const { createBuildLock } = require('./lib/build-lock');
 const { createResourcePlan, getSourceBlocks } = require('./lib/resource-plan');
 const { createMiningMissionPlan } = require('./lib/mining-mission');
 const { createHealthReport } = require('./lib/health');
+const { createRateLimiter } = require('./lib/rate-limit');
 
 const env = process.env;
 const cfg = {
   host: env.MC_HOST || 'ayushop.aternos.me', port: Number(env.MC_PORT || 58107), version: env.MC_VERSION || '1.21.11',
-  username: env.BOT_USERNAME, auth: env.MC_AUTH || 'offline',
+  username: env.BOT_USERNAME, auth: env.MC_AUTH || 'offline', httpPort: Number(env.PORT || 3000),
   loginPassword: env.MC_AUTH_PASSWORD || '',
   geminiKey: env.GEMINI_API_KEY || '', geminiModel: env.GEMINI_MODEL || 'gemini-2.5-flash',
   groqKey: env.GROQ_API_KEY || '', groqModel: env.GROQ_MODEL || 'openai/gpt-oss-120b',
@@ -42,6 +43,7 @@ const cfg = {
 const missing = ['MC_HOST','MC_PORT','BOT_USERNAME'].filter(k => !env[k]);
 if (missing.length) { console.error('[CONFIG] Missing: ' + missing.join(', ')); process.exit(1); }
 if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) { console.error('[CONFIG] MC_PORT invalid'); process.exit(1); }
+if (!Number.isInteger(cfg.httpPort) || cfg.httpPort < 1 || cfg.httpPort > 65535) { console.error('[CONFIG] PORT must be an integer from 1 to 65535'); process.exit(1); }
 if (!['offline','microsoft'].includes(cfg.auth)) { console.error('[CONFIG] MC_AUTH must be offline or microsoft'); process.exit(1); }
 if (!Number.isFinite(cfg.chatRepeatMs) || cfg.chatRepeatMs < 60000 || cfg.chatRepeatMs > 86400000) { console.error('[CONFIG] CHAT_REPEAT_MS must be between 60000 and 86400000'); process.exit(1); }
 if (cfg.combatStyle && !['adaptive','aggressive','defensive'].includes(cfg.combatStyle)) { console.error('[CONFIG] COMBAT_STYLE must be adaptive, aggressive, or defensive'); process.exit(1); }
@@ -67,7 +69,7 @@ const state = {
   connected:false, startedAt:Date.now(), lastSpawnAt:null, lastDisconnect:null,
   reconnectAttempts:0, errors:[], events:[], chat:[], bot:null, mcData:null,
   move:null, intervals:new Set(), shuttingDown:false, reconnectTimer:null,
-  aiCooldowns:new Map(), aiBusy:new Set(), playerMemory:new Map(), worldMemory:[], adminRateLimits:new Map(), adminBrainBusy:false, agentRuns:[], buildProposals:[], lastChatMessage:null, discordLastAt:0, serverLogs:[], knowledge:[], knowledgeLoaded:false, strategies:[], aiUsage:{day:new Date().toISOString().slice(0,10),total:0,providers:{},failures:0}
+  aiCooldowns:new Map(), aiBusy:new Set(), playerMemory:new Map(), worldMemory:[], adminBrainBusy:false, agentRuns:[], buildProposals:[], lastChatMessage:null, discordLastAt:0, serverLogs:[], knowledge:[], knowledgeLoaded:false, strategies:[], aiUsage:{day:new Date().toISOString().slice(0,10),total:0,providers:{},failures:0}
 };
 const HOSTILE_MOBS = new Set(['zombie','husk','drowned','skeleton','stray','spider','cave_spider','creeper','witch','pillager','vindicator','evoker','ravager','phantom','slime','magma_cube','blaze','ghast','hoglin','piglin_brute','zoglin','warden','silverfish','endermite']);
 function hasAIProviderKey() {
@@ -177,13 +179,15 @@ function relevantStrategies(query,limit=6){const terms=String(query||'').toLower
 async function loadKnowledge(){try{const raw=await fs.promises.readFile(knowledgeFile,'utf8');const parsed=JSON.parse(raw);state.knowledge=Array.isArray(parsed)?parsed.slice(-500):[];}catch(e){if(e.code!=='ENOENT')record('WARN','Knowledge load failed: '+e.message);}state.knowledgeLoaded=true;record('INFO','Knowledge base loaded: '+state.knowledge.length+' entries');}
 async function saveKnowledge(){await fs.promises.mkdir(cfg.knowledgeDir,{recursive:true});const temp=knowledgeFile+'.tmp';await fs.promises.writeFile(temp,JSON.stringify(state.knowledge.slice(-500),null,2),'utf8');await fs.promises.rename(temp,knowledgeFile);}
 function relevantKnowledge(query,limit=5){const terms=String(query||'').toLowerCase().split(/[^a-z0-9]+/).filter(x=>x.length>2);return state.knowledge.map(k=>({...k,score:terms.reduce((n,t)=>n+((k.title+' '+k.content).toLowerCase().includes(t)?1:0),0)})).filter(k=>k.score>0).sort((a,b)=>b.score-a.score).slice(0,limit).map(({id,title,sourceUrl,content})=>({id,title,sourceUrl,content:content.slice(0,1800)}));}
+const checkAdminRateLimit=createRateLimiter({windowMs:60000,maxRequests:60,maxEntries:1000});
 function adminRateLimit(req,res,next) {
-  const now=Date.now(), key=req.ip||req.socket.remoteAddress||'unknown';
-  let entry=state.adminRateLimits.get(key);
-  if(!entry||now-entry.startedAt>=60000){entry={startedAt:now,count:0};state.adminRateLimits.set(key,entry);}
-  entry.count++;
-  if(state.adminRateLimits.size>1000){for(const [ip,item] of state.adminRateLimits) if(now-item.startedAt>=60000) state.adminRateLimits.delete(ip);}
-  if(entry.count>60){res.set('Retry-After','60');return res.status(429).json({error:'Too many admin requests. Try again in a minute.'});}
+  const result=checkAdminRateLimit(req.ip||req.socket.remoteAddress||'unknown');
+  res.set('RateLimit-Limit',String(result.limit));
+  res.set('RateLimit-Remaining',String(result.remaining));
+  if(!result.allowed){
+    res.set('Retry-After',String(result.retryAfterSeconds));
+    return res.status(429).json({error:'Too many admin requests. Try again in a minute.',retryAfterSeconds:result.retryAfterSeconds});
+  }
   next();
 }
 function clearTimers() { for(const id of state.intervals) clearInterval(id); state.intervals.clear(); }
@@ -986,7 +990,7 @@ app.post('/api/admin/server-logs',requireAdmin,(req,res)=>{
   res.json({ok:true,accepted:lines.length,total:state.serverLogs.length});
 });
 app.get('/api/admin/chat',requireAdmin,(_req,res)=>res.json({chat:state.chat.slice(-100)}));
-const server=app.listen(Number(env.PORT||3000),'0.0.0.0',()=>record('INFO','HTTP dashboard listening on '+(env.PORT||3000)));
+const server=app.listen(cfg.httpPort,'0.0.0.0',()=>record('INFO','HTTP dashboard listening on '+cfg.httpPort));
 function shutdown(signal) {
   if(state.shuttingDown)return;state.shuttingDown=true;record('INFO','Shutdown: '+signal);
   clearTimers();if(state.reconnectTimer)clearTimeout(state.reconnectTimer);
@@ -997,5 +1001,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v6.8.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v6.9.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
 void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns(),loadPlayerMemory(),loadWorldMemory(),loadStrategies(),loadBuildProposals()]).finally(()=>createBot());
