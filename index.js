@@ -36,6 +36,9 @@ const cfg = {
 const missing = ['MC_HOST','MC_PORT','BOT_USERNAME'].filter(k => !env[k]);
 if (missing.length) { console.error('[CONFIG] Missing: ' + missing.join(', ')); process.exit(1); }
 if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) { console.error('[CONFIG] MC_PORT invalid'); process.exit(1); }
+if (!['offline','microsoft'].includes(cfg.auth)) { console.error('[CONFIG] MC_AUTH must be offline or microsoft'); process.exit(1); }
+if (!Number.isFinite(cfg.chatRepeatMs) || cfg.chatRepeatMs < 60000 || cfg.chatRepeatMs > 86400000) { console.error('[CONFIG] CHAT_REPEAT_MS must be between 60000 and 86400000'); process.exit(1); }
+if (cfg.combatStyle && !['adaptive','aggressive','defensive'].includes(cfg.combatStyle)) { console.error('[CONFIG] COMBAT_STYLE must be adaptive, aggressive, or defensive'); process.exit(1); }
 if (!Number.isFinite(cfg.circleRadius) || cfg.circleRadius < 1 || cfg.circleRadius > 12) { console.error('[CONFIG] CIRCLE_RADIUS must be 1-12'); process.exit(1); }
 if (!['auto','gemini','groq','openrouter'].includes(cfg.aiProvider)) { console.error('[CONFIG] AI_PROVIDER must be auto, gemini, groq, or openrouter (free providers only)'); process.exit(1); }
 if (!Number.isInteger(cfg.aiDailyCallLimit) || cfg.aiDailyCallLimit < 1 || cfg.aiDailyCallLimit > 5000 || !Number.isInteger(cfg.aiProviderDailyLimit) || cfg.aiProviderDailyLimit < 1 || cfg.aiProviderDailyLimit > 2000) { console.error('[CONFIG] AI daily limits must be positive integers (total <=5000, provider <=2000)'); process.exit(1); }
@@ -44,6 +47,8 @@ if (spawnValues.some(v => v !== null) && (spawnValues.some(v => v === null) || s
 
 const app = express();
 app.disable('x-powered-by');
+// Railway terminates TLS and forwards requests through one trusted proxy hop.
+app.set('trust proxy', 1);
 app.use((req,res,next)=>{
   res.set('X-Content-Type-Options','nosniff');
   res.set('Referrer-Policy','no-referrer');
@@ -258,7 +263,8 @@ function combatItemScore(n){return n.includes('netherite')?6:n.includes('diamond
 async function autoEat(bot) {
   if(!bot||!bot.entity||bot.food>=17||bot._aiEating) return;
   if(!state.mcData) return;
-  const food=bot.inventory.items().find(i=>state.mcData.itemsByName[i.name]&&state.mcData.itemsByName[i.name].foodPoints);
+  const unsafeFood=new Set(['rotten_flesh','spider_eye','poisonous_potato','pufferfish','chicken']);
+  const food=bot.inventory.items().filter(i=>{const item=state.mcData.itemsByName[i.name];return item&&Number(item.foodPoints)>0&&!unsafeFood.has(i.name);}).sort((a,b)=>{const score=i=>{const item=state.mcData.itemsByName[i.name];return Number(item.foodPoints||0)*10+(Number(item.saturation||0));};return score(b)-score(a);})[0];
   if(!food) return;
   bot._aiEating=true;
   try{await bot.equip(food,'hand');await bot.consume();}catch(e){record('WARN','Auto-eat failed: '+e.message);}finally{bot._aiEating=false;}
@@ -564,5 +570,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v4.7.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v4.8.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
 void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns()]).finally(()=>createBot());
