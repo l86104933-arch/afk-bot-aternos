@@ -765,6 +765,25 @@ app.post('/api/admin/build/ai-design',requireAdmin,async(req,res)=>{
   }catch(e){record('WARN','AI build design failed: '+e.message);res.status(422).json({error:e.message});}
   finally{state.adminBrainBusy=false;}
 });
+app.post('/api/admin/resources/mission-check',requireAdmin,(req,res)=>{
+  const bot=state.bot;if(!bot||!state.connected||!bot.entity)return res.status(503).json({error:'Minecraft bot is not connected.'});
+  try{
+    const {checkMiningTargetSafety}=require('./lib/mining-safety');
+    const body=req.body||{},material=String(body.material||'').toLowerCase(),sourceBlocks=getSourceBlocks(material);
+    if(!sourceBlocks.length)return res.status(400).json({error:'Unsupported material.'});
+    const coords=['x','y','z'].map(k=>Number(body[k]));
+    if(!coords.every(Number.isInteger))return res.status(400).json({error:'Target x, y and z must be integers.'});
+    const target={x:coords[0],y:coords[1],z:coords[2]},origin=bot.entity.position;
+    const distance=origin.distanceTo(target);
+    if(distance>24)return res.status(400).json({error:'Target is outside the 24-block safety-check radius.'});
+    const block=bot.blockAt(new (origin.constructor)(target.x,target.y,target.z));
+    const threats=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&HOSTILE_MOBS.has(e.name)).map(e=>({name:e.name,position:{x:e.position.x,y:e.position.y,z:e.position.z},distance:+origin.distanceTo(e.position).toFixed(1)}));
+    const hazards=[];const adjacent=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+    for(const [dx,dy,dz] of adjacent){const b=bot.blockAt(new (origin.constructor)(target.x+dx,target.y+dy,target.z+dz));if(b&&['lava','fire','soul_fire','cactus','magma_block'].includes(b.name))hazards.push(b.name);}
+    const result=checkMiningTargetSafety({target,blockName:block&&block.name,sourceBlocks,origin:{x:origin.x,y:origin.y,z:origin.z},health:Number(bot.health),food:Number(bot.food),threats,hazards,dimension:bot.game.dimension||'unknown',expectedDimension:body.dimension});
+    res.json({ok:true,check:result,executionEnabled:false,note:'Live safety check only. It does not move, dig, mine or collect items. Recheck immediately before any manual action.'});
+  }catch(e){res.status(400).json({error:e.message});}
+});
 app.post('/api/admin/resources/mission-plan',requireAdmin,(req,res)=>{
   const bot=state.bot;if(!bot||!state.connected||!bot.entity)return res.status(503).json({error:'Minecraft bot is not connected.'});
   const material=String(req.body&&req.body.material||'').toLowerCase();
