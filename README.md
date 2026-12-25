@@ -97,3 +97,9 @@ The builder persistence handlers run asynchronously and save verified placement 
 - Optional variables: `PLAYER_MEMORY_PERSIST` (default true), `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL`, `YOUTUBE_API_KEY`, `KNOWLEDGE_DIR`, `AI_DAILY_CALL_LIMIT` (default 100), `AI_PROVIDER_DAILY_LIMIT` (default 60). Free tiers have request/token limits and can change; verify active limits in each provider dashboard.
 - YouTube captions are not freely downloadable for every public video through the Data API; caption download is restricted by authorization/access rules. Add only content you have permission to use.
 - Rotate credentials ever exposed in old Git history.
+
+## Runtime health and diagnostics (v6.8.0)
+- `GET /health/live` is a lightweight process liveness probe.
+- `GET /health/ready` reports readiness and returns HTTP 503 while the Minecraft bot is disconnected, its entity is not ready, or shutdown is underway. It includes process memory, uptime and recent error metadata without exposing credentials.
+- `GET /api/admin/diagnostics` (Bearer `ADMIN_API_TOKEN`) adds Node runtime, reconnect, build and agent-task indicators for the dashboard's Health Diagnostics panel.
+- These endpoints are observational only; they never move the bot or change the Minecraft world.
