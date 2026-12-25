@@ -1,6 +1,6 @@
 # AYUSH SMP AI Minecraft Bot
 
-Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adaptive hostile-mob combat, multi-provider AI routing, diagnostics and Discord alerts.
+Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adaptive hostile-mob combat, multi-provider AI routing, bounded admin rate limiting, diagnostics and Discord alerts.
 
 ## Server
 - Host: ayushop.aternos.me
@@ -103,3 +103,9 @@ The builder persistence handlers run asynchronously and save verified placement 
 - `GET /health/ready` reports readiness and returns HTTP 503 while the Minecraft bot is disconnected, its entity is not ready, or shutdown is underway. It includes process memory, uptime and recent error metadata without exposing credentials.
 - `GET /api/admin/diagnostics` (Bearer `ADMIN_API_TOKEN`) adds Node runtime, reconnect, build and agent-task indicators for the dashboard's Health Diagnostics panel.
 - These endpoints are observational only; they never move the bot or change the Minecraft world.
+
+## Final reliability pass (v6.9.0)
+- Admin API rate limiting now uses a bounded in-memory client table, resets safely on clock rollback, and returns standard limit/remaining/retry headers. This prevents unbounded growth from many unique client IPs.
+- The HTTP dashboard port is validated at startup; invalid `PORT` values fail with a clear configuration message instead of a runtime listen error.
+- CI reports all npm advisories and fails if any high or critical severity remains. Known moderate Mineflayer dependency advisories are reported without forcing an incompatible major downgrade.
+- New unit tests cover rate-limit budgets, reset behavior, clock rollback, and client-map bounds.
