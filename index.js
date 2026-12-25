@@ -683,6 +683,28 @@ app.post('/api/admin/build/templates/preview',requireAdmin,async(req,res)=>{
     res.status(201).json({ok:true,proposal,summary:buildMaterialSummary(blocks,bot),approvalRequired:true});
   }catch(e){res.status(400).json({error:e.message});}
 });
+app.post('/api/admin/build/staged-preview',requireAdmin,async(req,res)=>{
+  try{
+    const bot=state.bot;if(!bot||!state.connected||!bot.entity)return res.status(503).json({error:'Minecraft bot is not connected.'});
+    const name=String(req.body&&req.body.name||'Multi-stage blueprint').trim().slice(0,80)||'Multi-stage blueprint';
+    const input=req.body&&req.body.blocks;
+    if(!Array.isArray(input)||input.length<17||input.length>64)return res.status(400).json({error:'Staged blueprint must contain 17-64 blocks; single-stage builds use the regular preview.'});
+    const normalized=input.map(b=>({x:Number(b&&b.x),y:Number(b&&b.y),z:Number(b&&b.z),block:String(b&&b.block||'').toLowerCase()}));
+    const coords=new Set();
+    for(const b of normalized){const key=b.x+','+b.y+','+b.z;if(coords.has(key))throw new Error('Duplicate target coordinate: '+key);coords.add(key);}
+    normalized.sort((a,b)=>a.y-b.y||a.x-b.x||a.z-b.z);
+    const groupId=crypto.randomUUID(),stageCount=Math.ceil(normalized.length/16),created=[];
+    for(let i=0;i<stageCount;i++){
+      const blocks=validateBuildBlocks(normalized.slice(i*16,(i+1)*16),bot);
+      const proposal={id:crypto.randomUUID(),name:name+' · Stage '+(i+1)+'/'+stageCount,stageGroup:groupId,stage:i+1,stageCount,dependsOn:i?created[i-1].id:null,dimension:bot.game.dimension,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'pending_approval',placed:0,blocks};
+      created.push(proposal);
+    }
+    state.buildProposals.push(...created);if(state.buildProposals.length>50)state.buildProposals=state.buildProposals.slice(-50);
+    await saveBuildProposals();
+    record('INFO','Staged build plan created: '+groupId+' ('+stageCount+' stages)');
+    res.status(201).json({ok:true,stageGroup:groupId,stageCount,approvalRequired:true,stages:created.map(p=>({id:p.id,stage:p.stage,stageCount:p.stageCount,dependsOn:p.dependsOn,status:p.status,summary:buildMaterialSummary(p.blocks,bot)})),note:'Approve stages individually in order. Each stage remains pending until separately approved.'});
+  }catch(e){res.status(400).json({error:e.message});}
+});
 app.get('/api/admin/build/proposals',requireAdmin,(_req,res)=>res.json({proposals:state.buildProposals.slice(-50),count:state.buildProposals.length}));
 app.post('/api/admin/build/proposals',requireAdmin,async(req,res)=>{
   try{
@@ -700,6 +722,7 @@ app.post('/api/admin/build/proposals/:id/approve',requireAdmin,async(req,res)=>{
   const proposal=state.buildProposals.find(p=>p.id===req.params.id);
   if(!proposal)return res.status(404).json({error:'Build proposal not found.'});
   if(proposal.status!=='pending_approval')return res.status(409).json({error:'Proposal is not awaiting approval.',status:proposal.status});
+  if(proposal.dependsOn){const previous=state.buildProposals.find(p=>p.id===proposal.dependsOn);if(!previous||previous.status!=='completed')return res.status(409).json({error:'Complete the previous stage before approving this one.',requiredStage:previous&&previous.stage,requiredStatus:previous&&previous.status});}
   proposal.status='approved';proposal.approvedAt=new Date().toISOString();
   await saveBuildProposals();
   try{
@@ -818,5 +841,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v5.6.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v5.7.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
 void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns(),loadPlayerMemory(),loadWorldMemory(),loadStrategies(),loadBuildProposals()]).finally(()=>createBot());
