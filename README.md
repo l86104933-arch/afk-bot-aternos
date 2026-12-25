@@ -9,6 +9,7 @@ Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adap
 - Deploy branch: main
 
 ## Features
+- Autonomous-agent safety: each task is limited to 3 game-changing actions. The timeline distinguishes actions sent to Minecraft from actions independently confirmed by fresh game/server state; transmission alone is not proof of success.
 - Exponential auto-reconnect; no periodic leave/rejoin cycle.
 - Anti-AFK, look-around, optional sneak/jump and pathfinder movement.
 - Optional mob avoidance; adaptive hostile combat with target filtering, best available sword/axe selection, approach and low-health retreat. The smart survival planner (enabled by default; set `SMART_SURVIVAL=false` to disable) checks every 2.5 seconds and, at 8 HP or lower, retreats from a nearby hostile mob instead of initiating combat. Auto-eat now also checks inventory every 5 seconds when `AUTO_EAT=true`.
@@ -33,7 +34,7 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 - Aternos console logs are not available automatically; a separately authorized log forwarder is required.
 - Admin API responses include no-store/security headers and are rate-limited to 60 requests per IP per minute; only one admin AI request runs at a time.
 - Free-tier AI safety guard: `AI_DAILY_CALL_LIMIT` caps all provider attempts per UTC day (default 100), while `AI_PROVIDER_DAILY_LIMIT` caps each provider (default 60). Usage and failed attempts are visible in `/api/admin/metrics`; limits reset at 00:00 UTC. These are local request caps, not provider balance checks, so configure conservatively. Daily counters are atomically saved to `KNOWLEDGE_DIR/ai-usage.json` and restored after restarts. On Railway, mount a persistent Volume at the same `KNOWLEDGE_DIR` path (for example `/data`) to retain counters across redeploys; without persistent storage, the file may be lost. This is still a local guard, not a hard provider billing/quota guarantee.
-- `POST /api/admin/agent` with `{ "prompt": "..." }` starts a background task and returns a `taskId`; poll `GET /api/admin/agent/:id` for its plan, timeline, tool results, status and final report. `GET /api/admin/agent` lists recent runs. The agent uses only the existing safe tool allowlist; task artifacts are persisted in `KNOWLEDGE_DIR/agent-runs.json`; unfinished tasks are marked interrupted after a restart.
+- `POST /api/admin/agent` with `{ "prompt": "..." }` starts a background task and returns a `taskId`; poll `GET /api/admin/agent/:id` for its plan, timeline, tool results, status and final report. `GET /api/admin/agent` lists recent runs. The agent uses only the existing safe tool allowlist; task artifacts are persisted in `KNOWLEDGE_DIR/agent-runs.json`; unfinished tasks are marked interrupted after a restart. Each task is capped at three game-changing actions, and transmitted actions are labeled unverified until independently confirmed.
 - `GET /api/admin/metrics` (Bearer `ADMIN_API_TOKEN`) reports uptime, reconnects, last spawn/disconnect, AI provider, and in-memory diagnostics counts without exposing secrets.
 - `GET /api/admin/learn/youtube?q=<search>` searches YouTube videos (requires `YOUTUBE_API_KEY`).
 - `GET /api/admin/learn/web?q=<search>` uses Wikipedia's free search API; no key required.
