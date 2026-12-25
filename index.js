@@ -17,6 +17,7 @@ const cfg = {
   groqKey: env.GROQ_API_KEY || '', groqModel: env.GROQ_MODEL || 'openai/gpt-oss-120b',
   openrouterKey: env.OPENROUTER_API_KEY || '', openrouterModel: env.OPENROUTER_MODEL || 'openrouter/free',
   youtubeKey: env.YOUTUBE_API_KEY || '',
+  aiDailyCallLimit: Number(env.AI_DAILY_CALL_LIMIT || 100), aiProviderDailyLimit: Number(env.AI_PROVIDER_DAILY_LIMIT || 60),
   knowledgeDir: env.KNOWLEDGE_DIR || path.join(__dirname,'data'),
   aiProvider: String(env.AI_PROVIDER || 'auto').toLowerCase(),
   adminToken: env.ADMIN_API_TOKEN || '', discordWebhook: env.DISCORD_WEBHOOK_URL || '',
@@ -37,6 +38,7 @@ if (missing.length) { console.error('[CONFIG] Missing: ' + missing.join(', ')); 
 if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535) { console.error('[CONFIG] MC_PORT invalid'); process.exit(1); }
 if (!Number.isFinite(cfg.circleRadius) || cfg.circleRadius < 1 || cfg.circleRadius > 12) { console.error('[CONFIG] CIRCLE_RADIUS must be 1-12'); process.exit(1); }
 if (!['auto','gemini','groq','openrouter'].includes(cfg.aiProvider)) { console.error('[CONFIG] AI_PROVIDER must be auto, gemini, groq, or openrouter (free providers only)'); process.exit(1); }
+if (!Number.isInteger(cfg.aiDailyCallLimit) || cfg.aiDailyCallLimit < 1 || cfg.aiDailyCallLimit > 5000 || !Number.isInteger(cfg.aiProviderDailyLimit) || cfg.aiProviderDailyLimit < 1 || cfg.aiProviderDailyLimit > 2000) { console.error('[CONFIG] AI daily limits must be positive integers (total <=5000, provider <=2000)'); process.exit(1); }
 const spawnValues = [cfg.spawnX,cfg.spawnY,cfg.spawnZ];
 if (spawnValues.some(v => v !== null) && (spawnValues.some(v => v === null) || spawnValues.some(v => !Number.isFinite(v)))) { console.error('[CONFIG] Set all of SPAWN_X, SPAWN_Y, SPAWN_Z to finite numbers, or leave all blank'); process.exit(1); }
 
@@ -53,7 +55,7 @@ const state = {
   connected:false, startedAt:Date.now(), lastSpawnAt:null, lastDisconnect:null,
   reconnectAttempts:0, errors:[], events:[], chat:[], bot:null, mcData:null,
   move:null, intervals:new Set(), shuttingDown:false, reconnectTimer:null,
-  aiCooldowns:new Map(), aiBusy:new Set(), playerMemory:new Map(), adminRateLimits:new Map(), adminBrainBusy:false, lastChatMessage:null, discordLastAt:0, serverLogs:[], knowledge:[], knowledgeLoaded:false
+  aiCooldowns:new Map(), aiBusy:new Set(), playerMemory:new Map(), adminRateLimits:new Map(), adminBrainBusy:false, lastChatMessage:null, discordLastAt:0, serverLogs:[], knowledge:[], knowledgeLoaded:false, aiUsage:{day:new Date().toISOString().slice(0,10),total:0,providers:{},failures:0}
 };
 const HOSTILE_MOBS = new Set(['zombie','husk','drowned','skeleton','stray','spider','cave_spider','creeper','witch','pillager','vindicator','evoker','ravager','phantom','slime','magma_cube','blaze','ghast','hoglin','piglin_brute','zoglin','warden','silverfish','endermite']);
 function hasAIProviderKey() {
@@ -274,6 +276,8 @@ async function askPlayerAI(username,question) {
   } catch(e){record('ERROR','Player AI failed: '+e.message);sendChat(username+': AI thoda busy hai, baad mein try karo.');}
   finally {state.aiBusy.delete(username);}
 }
+function currentAIUsage(){const day=new Date().toISOString().slice(0,10);if(state.aiUsage.day!==day)state.aiUsage={day,total:0,providers:{},failures:0};return state.aiUsage;}
+function reserveAIRequest(provider){const usage=currentAIUsage();const used=usage.providers[provider]||0;if(usage.total>=cfg.aiDailyCallLimit)throw new Error('Daily AI request budget exhausted ('+cfg.aiDailyCallLimit+'). Resets at 00:00 UTC.');if(used>=cfg.aiProviderDailyLimit)throw new Error(provider+' daily request limit reached ('+cfg.aiProviderDailyLimit+').');usage.total++;usage.providers[provider]=used+1;}
 async function callModel(messages,tools,providerOverride) {
   const selectedProvider=providerOverride||cfg.aiProvider;
   const providers=[];
@@ -287,12 +291,13 @@ async function callModel(messages,tools,providerOverride) {
   if(!providers.length) throw new Error('Configure at least one AI provider API key.');
   let lastError;
   for(const p of providers) { try {
+    reserveAIRequest(p.name);
     const response=await fetch(p.url,{method:'POST',headers:{Authorization:'Bearer '+p.key,'Content-Type':'application/json'},body:JSON.stringify({model:p.model,messages,...(tools.length?{tools,tool_choice:'auto'}:{}),max_tokens:700,temperature:.35}),signal:AbortSignal.timeout(35000)});
     const data=await response.json(); if(!response.ok) throw new Error((data.error&&data.error.message)||p.name+' HTTP '+response.status);
     const msg=data.choices&&data.choices[0]&&data.choices[0].message;
     if(!msg) throw new Error(p.name+' returned no message');
     state.lastAIProvider=p.name; return msg;
-  } catch(e) { lastError=e; record('WARN',p.name+' provider failed: '+e.message); } }
+  } catch(e) { lastError=e; currentAIUsage().failures++; record('WARN',p.name+' provider failed: '+e.message); } }
   throw lastError||new Error('All AI providers failed.');
 }
 const brainTools=[
@@ -386,7 +391,7 @@ app.get('/health',(_req,res)=>res.json({status:state.connected?'connected':'disc
 app.get('/api/public/status',(_req,res)=>{const s=gameSnapshot();delete s.inventory;res.json(s);});
 app.use('/api/admin',adminRateLimit);
 app.get('/api/admin/status',requireAdmin,(_req,res)=>res.json({game:gameSnapshot(),recentErrors:state.errors.slice(-30),recentEvents:state.events.slice(-40),recentChat:state.chat.slice(-40)}));
-app.get('/api/admin/metrics',requireAdmin,(_req,res)=>res.json({uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),connected:state.connected,reconnectAttempts:state.reconnectAttempts,lastSpawnAt:state.lastSpawnAt,lastDisconnect:state.lastDisconnect,lastAIProvider:state.lastAIProvider||null,configuredAIProviders:['gemini','groq','openrouter'].filter(n=>({gemini:cfg.geminiKey,groq:cfg.groqKey,openrouter:cfg.openrouterKey}[n])),aiPlayersInMemory:state.playerMemory.size,knowledgeEntries:state.knowledge.length,adminBrainBusy:state.adminBrainBusy,errorCount:state.errors.length,eventCount:state.events.length}));
+app.get('/api/admin/metrics',requireAdmin,(_req,res)=>res.json({aiUsage:currentAIUsage(),aiDailyCallLimit:cfg.aiDailyCallLimit,aiProviderDailyLimit:cfg.aiProviderDailyLimit,uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),connected:state.connected,reconnectAttempts:state.reconnectAttempts,lastSpawnAt:state.lastSpawnAt,lastDisconnect:state.lastDisconnect,lastAIProvider:state.lastAIProvider||null,configuredAIProviders:['gemini','groq','openrouter'].filter(n=>({gemini:cfg.geminiKey,groq:cfg.groqKey,openrouter:cfg.openrouterKey}[n])),aiPlayersInMemory:state.playerMemory.size,knowledgeEntries:state.knowledge.length,adminBrainBusy:state.adminBrainBusy,errorCount:state.errors.length,eventCount:state.events.length}));
 app.get('/api/admin/knowledge',requireAdmin,(_req,res)=>res.json({count:state.knowledge.length,items:state.knowledge.map(({id,title,sourceUrl,createdAt})=>({id,title,sourceUrl,createdAt}))}));
 app.post('/api/admin/knowledge',requireAdmin,async(req,res)=>{
   try{const title=String(req.body&&req.body.title||'').trim().slice(0,160),content=String(req.body&&req.body.content||'').trim().slice(0,12000),sourceUrl=String(req.body&&req.body.sourceUrl||'').trim().slice(0,500);
