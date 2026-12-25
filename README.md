@@ -27,6 +27,11 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 
 - Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
 
+## Persistent memory (v4.9.0)
+- AI chat history is stored per Minecraft username in `KNOWLEDGE_DIR/player-memory.json` (maximum 100 players and 12 messages per player). Set `PLAYER_MEMORY_PERSIST=false` to disable disk persistence; `!ai reset` deletes that player's saved chat history. Password/login-like questions are not saved.
+- The bot records bounded world snapshots in `KNOWLEDGE_DIR/world-memory.json` when it moves to a meaningfully different area. Snapshots include dimension, approximate coordinates, health/food, nearby mobs and inventory summary (maximum 200 snapshots). This is operational game-state memory, not a full map or automatic block-level world scan.
+- Persistent memory files can contain player chat and game coordinates. Restrict access to the Railway Volume and do not expose the data directory publicly.
+
 ## Important limits
 - Combat is a rules-based Mineflayer controller, not a human pro-player. It does not yet train itself from YouTube or browse/store tutorials automatically.
 - Test combat in a safe area. Mineflayer and server version support can affect movement and combat.
@@ -42,6 +47,6 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 - `GET /api/admin/learn/web?q=<search>` uses Wikipedia's free search API; no key required.
 - `POST /api/admin/council` with JSON `{ "prompt": "..." }` asks each configured free provider with a different expert role. It makes multiple free-tier requests, so quotas still apply.
 - `POST /api/admin/knowledge` with JSON `{ "title": "...", "sourceUrl": "https://...", "content": "reviewed notes or transcript text..." }` stores reviewed learning; `GET /api/admin/knowledge` lists saved entries; `DELETE /api/admin/knowledge/:id` removes one.
-- Optional variables: `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL`, `YOUTUBE_API_KEY`, `KNOWLEDGE_DIR`, `AI_DAILY_CALL_LIMIT` (default 100), `AI_PROVIDER_DAILY_LIMIT` (default 60). Free tiers have request/token limits and can change; verify active limits in each provider dashboard.
+- Optional variables: `PLAYER_MEMORY_PERSIST` (default true), `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL`, `YOUTUBE_API_KEY`, `KNOWLEDGE_DIR`, `AI_DAILY_CALL_LIMIT` (default 100), `AI_PROVIDER_DAILY_LIMIT` (default 60). Free tiers have request/token limits and can change; verify active limits in each provider dashboard.
 - YouTube captions are not freely downloadable for every public video through the Data API; caption download is restricted by authorization/access rules. Add only content you have permission to use.
 - Rotate credentials ever exposed in old Git history.
