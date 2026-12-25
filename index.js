@@ -611,6 +611,7 @@ async function executeApprovedBuild(proposal){
     if((!below||below.boundingBox!=='block')&&!planned.has(belowKey))throw new Error('Missing solid support below '+b.x+','+b.y+','+b.z+'.');
   }
   proposal.status='executing';proposal.updatedAt=new Date().toISOString();
+  await saveBuildProposals();
   let placed=0;
   for(const b of blocks){
     if(!state.connected||state.bot!==bot)throw new Error('Bot disconnected; build stopped.');
@@ -629,6 +630,7 @@ async function executeApprovedBuild(proposal){
     if(!verified||verified.name!==b.block)throw new Error('Placement was sent but could not be verified at '+b.x+','+b.y+','+b.z+'.');
     placed++;
     proposal.placed=placed;proposal.updatedAt=new Date().toISOString();
+    await saveBuildProposals();
     await new Promise(resolve=>setTimeout(resolve,350));
   }
   proposal.status='completed';proposal.placed=placed;proposal.updatedAt=new Date().toISOString();
