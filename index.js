@@ -594,6 +594,9 @@ async function executeApprovedBuild(proposal){
     await bot.equip(item,'hand');
     const face=new (bot.entity.position.constructor)(0,1,0);
     await bot.placeBlock(ref,face);
+    await new Promise(resolve=>setTimeout(resolve,250));
+    const verified=bot.blockAt(pos);
+    if(!verified||verified.name!==b.block)throw new Error('Placement was sent but could not be verified at '+b.x+','+b.y+','+b.z+'.');
     placed++;
     proposal.placed=placed;proposal.updatedAt=new Date().toISOString();
     await new Promise(resolve=>setTimeout(resolve,350));
