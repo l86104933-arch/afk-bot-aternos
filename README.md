@@ -32,6 +32,7 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 - `GET /api/admin/survival/assessment` returns a read-only health, hunger and nearby-hostile assessment.
 - `GET /api/admin/explore/nearby?target=ores|ancient_debris|village_blocks` performs a bounded 24-block read-only scan (up to 20 matches). It does not mine, move, or change blocks.
 - The AI agent has read-only `get_survival_assessment` and `explore_nearby_blocks` tools for planning.
+- Visual Structure Builder: choose `platform_3x3`, `wall_4x2`, `pillar_1x4`, or `floor_4x4` through `GET /api/admin/build/templates` and `POST /api/admin/build/templates/preview` with integer anchor `x/y/z` and an allowed material. The dashboard exposes the same templates. Generated plans still require explicit approval and retain all v5.2 limits and checks.
 - Permission-based builder: create a blueprint preview with `POST /api/admin/build/proposals` using `{ "name": "...", "blocks": [{ "x": 10, "y": 64, "z": 10, "block": "oak_planks" }] }`, inspect the returned proposal, then explicitly approve that exact ID through `POST /api/admin/build/proposals/:id/approve`. The dashboard includes the same preview/approval controls. Each build is limited to 16 approved block types within 8 horizontal / 6 vertical blocks of the bot; it checks inventory, air targets and solid support before placement. It never mines or breaks blocks. Builds are in-memory and pending proposals are lost on restart.
 
 ## Persistent memory and strategy learning (v5.0.0)
