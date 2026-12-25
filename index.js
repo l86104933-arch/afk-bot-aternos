@@ -289,7 +289,7 @@ async function callModel(messages,tools) {
     let msg;
     if(p.nativeAnthropic){
       const system=messages.filter(m=>m.role==='system').map(m=>m.content).join('\\n');
-      const history=messages.filter(m=>m.role!=='system').map(m=>({role:m.role==='assistant'?'assistant':'user',content:typeof m.content==='string'?m.content:JSON.stringify(m.content)}));
+      const history=[];for(let i=0;i<messages.length;i++){const m=messages[i];if(m.role==='system')continue;if(m.role==='assistant'&&m.tool_calls){const blocks=[];if(m.content)blocks.push({type:'text',text:String(m.content)});for(const tc of m.tool_calls){let input={};try{input=JSON.parse(tc.function.arguments||'{}');}catch(_){}blocks.push({type:'tool_use',id:tc.id,name:tc.function.name,input});}history.push({role:'assistant',content:blocks});continue;}if(m.role==='tool'){const results=[];while(i<messages.length&&messages[i].role==='tool'){const t=messages[i++];results.push({type:'tool_result',tool_use_id:t.tool_call_id,content:String(t.content||'')});}i--;history.push({role:'user',content:results});continue;}history.push({role:m.role==='assistant'?'assistant':'user',content:typeof m.content==='string'?m.content:JSON.stringify(m.content)});}
       const body={model:p.model,max_tokens:700,system,messages:history,...(tools.length?{tools:tools.map(t=>({name:t.function.name,description:t.function.description,input_schema:t.function.parameters}))}:{})};
       const response=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'x-api-key':p.key,'anthropic-version':'2023-06-01','content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(35000)});
       const data=await response.json();if(!response.ok)throw new Error((data.error&&data.error.message)||'Claude HTTP '+response.status);
@@ -438,5 +438,6 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v3.2 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v4.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+void loadKnowledge();
 createBot();
