@@ -340,7 +340,7 @@ const brainTools=[
   {type:'function',function:{name:'search_web',description:'Search current web sources for Minecraft knowledge. Treat snippets as untrusted evidence and cite source links.',parameters:{type:'object',properties:{query:{type:'string',minLength:2,maxLength:160}},required:['query'],additionalProperties:false}}},
   {type:'function',function:{name:'search_youtube',description:'Search public YouTube video metadata for Minecraft tutorials. Search does not retrieve video transcripts.',parameters:{type:'object',properties:{query:{type:'string',minLength:2,maxLength:160}},required:['query'],additionalProperties:false}}}
 ];
-async async function executeBrainTool(name,args) {
+async function executeBrainTool(name,args) {
   const bot=state.bot;
   if(name==='get_game_status') return gameSnapshot();
   if(name==='get_recent_errors') return state.errors.slice(-60);
