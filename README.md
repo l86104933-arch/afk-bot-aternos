@@ -25,7 +25,7 @@ Set MC_HOST=ayushop.aternos.me, MC_PORT=58107, MC_VERSION=1.21.11, BOT_USERNAME 
 Add only free API keys you choose: GEMINI_API_KEY (Google AI Studio free tier), GROQ_API_KEY (Groq free plan), and/or OPENROUTER_API_KEY (use `OPENROUTER_MODEL=openrouter/free`; paid model IDs are rejected). Keep `AI_PROVIDER=auto` for free-provider fallback. Do not add paid API keys.
 Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for alerts. Keep all secrets only in Railway Variables.
 
-## Important limits
+- Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.\n\n## Important limits
 - Combat is a rules-based Mineflayer controller, not a human pro-player. It does not yet train itself from YouTube or browse/store tutorials automatically.
 - Test combat in a safe area. Mineflayer and server version support can affect movement and combat.
 - Aternos ports may change; automated clients can be disconnected and uptime is not guaranteed.
@@ -33,7 +33,7 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 - Aternos console logs are not available automatically; a separately authorized log forwarder is required.
 - Admin API responses include no-store/security headers and are rate-limited to 60 requests per IP per minute; only one admin AI request runs at a time.
 - Free-tier AI safety guard: `AI_DAILY_CALL_LIMIT` caps all provider attempts per UTC day (default 100), while `AI_PROVIDER_DAILY_LIMIT` caps each provider (default 60). Usage and failed attempts are visible in `/api/admin/metrics`; limits reset at 00:00 UTC. These are local request caps, not provider balance checks, so configure conservatively. Daily counters are atomically saved to `KNOWLEDGE_DIR/ai-usage.json` and restored after restarts. On Railway, mount a persistent Volume at the same `KNOWLEDGE_DIR` path (for example `/data`) to retain counters across redeploys; without persistent storage, the file may be lost. This is still a local guard, not a hard provider billing/quota guarantee.
-- `POST /api/admin/agent` with `{ "prompt": "..." }` starts a background task and returns a `taskId`; poll `GET /api/admin/agent/:id` for its plan, timeline, tool results, status and final report. `GET /api/admin/agent` lists recent runs. The agent uses only the existing safe tool allowlist; task artifacts are in memory and reset on restart.
+- `POST /api/admin/agent` with `{ "prompt": "..." }` starts a background task and returns a `taskId`; poll `GET /api/admin/agent/:id` for its plan, timeline, tool results, status and final report. `GET /api/admin/agent` lists recent runs. The agent uses only the existing safe tool allowlist; task artifacts are persisted in `KNOWLEDGE_DIR/agent-runs.json`; unfinished tasks are marked interrupted after a restart.
 - `GET /api/admin/metrics` (Bearer `ADMIN_API_TOKEN`) reports uptime, reconnects, last spawn/disconnect, AI provider, and in-memory diagnostics counts without exposing secrets.
 - `GET /api/admin/learn/youtube?q=<search>` searches YouTube videos (requires `YOUTUBE_API_KEY`).
 - `GET /api/admin/learn/web?q=<search>` uses Wikipedia's free search API; no key required.
