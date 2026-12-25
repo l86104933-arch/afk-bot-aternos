@@ -1,8 +1,8 @@
 {
   "name": "minecraft-afk-bot",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
-  "description": "Mineflayer AFK, survival utility, AI assistant and secured admin brain.",
+  "description": "Mineflayer survival bot with multi-provider AI, curated knowledge and YouTube research.",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
