@@ -203,16 +203,36 @@ function gameSnapshot() {
 }
 function handlePlayerChat(username,message) {
   const lower=message.trim().toLowerCase();
-  if(lower==='!bot'||lower==='!bot help'||lower==='!help') {sendChat('Hi '+username+'! Ask me: !ai <question>. I can help with Minecraft tips and server info.');return;}
-  if(lower==='!bot status') {sendChat('Bot '+(state.connected?'online':'offline')+'.');return;}
+  if(lower==='!bot'||lower==='!bot help'||lower==='!help') {
+    sendChat(username+': Commands: !bot status, !bot players, !ai <question>, !ai reset.');
+    return;
+  }
+  if(lower==='!bot status') {
+    const bot=state.bot, p=bot&&bot.entity&&bot.entity.position;
+    const pos=p?' XYZ '+p.x.toFixed(0)+', '+p.y.toFixed(0)+', '+p.z.toFixed(0):'';
+    sendChat(username+': Bot '+(state.connected?'online':'offline')+(state.connected?' | HP '+Math.round(bot.health)+' | Food '+Math.round(bot.food)+pos:'')+'.');
+    return;
+  }
+  if(lower==='!bot players') {
+    const names=state.bot?Object.keys(state.bot.players).filter(n=>n!==state.bot.username):[];
+    sendChat(username+': Online players ('+names.length+'): '+(names.join(', ').slice(0,150)||'none visible')+'.');
+    return;
+  }
+  if(lower==='!ai reset') {
+    state.playerMemory.delete(username);
+    sendChat(username+': Your AI chat memory has been reset.');
+    return;
+  }
   if(lower.startsWith('!ai ')) void askPlayerAI(username,message.slice(4));
 }
 async function askPlayerAI(username,question) {
   if(!hasAIProviderKey()){sendChat(username+': AI provider key missing for '+cfg.aiProvider+'.');return;}
   if(!String(question||'').trim()){sendChat(username+': Please add a question after !ai.');return;}
+  if(state.aiBusy.has(username)){sendChat(username+': I am still answering your last question.');return;}
   const last=state.aiCooldowns.get(username)||0;
   if(Date.now()-last<12000){sendChat(username+': please wait a little before asking again.');return;}
   state.aiCooldowns.set(username,Date.now());
+  state.aiBusy.add(username);
   const snap=gameSnapshot();
   const prompt='Player '+username+' asks: '+question.slice(0,500)+'\\nCurrent game state: '+JSON.stringify({connected:snap.connected,position:snap.position,health:snap.health,food:snap.food,players:snap.players,nearbyEntities:snap.nearbyEntities});
   try {
@@ -223,11 +243,13 @@ async function askPlayerAI(username,question) {
       {role:'user',content:prompt}
     ];
     const answer=await callModel(messages,[]);
-    const reply=String(answer&&answer.content||'AI response unavailable.').replace(/[\\r\\n§]/g,' ').trim().slice(0,220);
+    const reply=String(answer&&answer.content||'AI response unavailable.').replace(/[\\r\\n§]/g,' ').trim().slice(0,180);
     history.push({role:'user',content:prompt.slice(0,700)},{role:'assistant',content:reply});
     state.playerMemory.set(username,history.slice(-12));
-    sendChat(reply);
+    if(state.playerMemory.size>100) state.playerMemory.delete(state.playerMemory.keys().next().value);
+    sendChat(username+': '+reply);
   } catch(e){record('ERROR','Player AI failed: '+e.message);sendChat(username+': AI thoda busy hai, baad mein try karo.');}
+  finally {state.aiBusy.delete(username);}
 }
 async function callModel(messages,tools) {
   const providers=[];
