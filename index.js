@@ -38,12 +38,18 @@ if (spawnValues.some(v => v !== null) && (spawnValues.some(v => v === null) || s
 
 const app = express();
 app.disable('x-powered-by');
+app.use((req,res,next)=>{
+  res.set('X-Content-Type-Options','nosniff');
+  res.set('Referrer-Policy','no-referrer');
+  res.set('Cache-Control','no-store');
+  next();
+});
 app.use(express.json({ limit: '16kb' }));
 const state = {
   connected:false, startedAt:Date.now(), lastSpawnAt:null, lastDisconnect:null,
   reconnectAttempts:0, errors:[], events:[], chat:[], bot:null, mcData:null,
   move:null, intervals:new Set(), shuttingDown:false, reconnectTimer:null,
-  aiCooldowns:new Map(), aiBusy:new Set(), playerMemory:new Map(), lastChatMessage:null, discordLastAt:0, serverLogs:[]
+  aiCooldowns:new Map(), aiBusy:new Set(), playerMemory:new Map(), adminRateLimits:new Map(), adminBrainBusy:false, lastChatMessage:null, discordLastAt:0, serverLogs:[]
 };
 const HOSTILE_MOBS = new Set(['zombie','husk','drowned','skeleton','stray','spider','cave_spider','creeper','witch','pillager','vindicator','evoker','ravager','phantom','slime','magma_cube','blaze','ghast','hoglin','piglin_brute','zoglin','warden','silverfish','endermite']);
 function hasAIProviderKey() {
@@ -59,6 +65,15 @@ function record(level,message,meta={}) {
   state.events.push(entry); if(state.events.length>300) state.events.shift();
 }
 function every(fn,ms) { const id=setInterval(()=>{try{if(state.connected) fn();}catch(e){record('ERROR','Interval failed: '+e.message);}},ms); state.intervals.add(id); return id; }
+function adminRateLimit(req,res,next) {
+  const now=Date.now(), key=req.ip||req.socket.remoteAddress||'unknown';
+  let entry=state.adminRateLimits.get(key);
+  if(!entry||now-entry.startedAt>=60000){entry={startedAt:now,count:0};state.adminRateLimits.set(key,entry);}
+  entry.count++;
+  if(state.adminRateLimits.size>1000){for(const [ip,item] of state.adminRateLimits) if(now-item.startedAt>=60000) state.adminRateLimits.delete(ip);}
+  if(entry.count>60){res.set('Retry-After','60');return res.status(429).json({error:'Too many admin requests. Try again in a minute.'});}
+  next();
+}
 function clearTimers() { for(const id of state.intervals) clearInterval(id); state.intervals.clear(); }
 function sendChat(message) {
   if(!state.bot||!state.connected) return false;
@@ -342,10 +357,15 @@ function requireAdmin(req,res,next) {
 app.get('/',(_req,res)=>res.type('html').send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>AYUSH SMP AI</title><style>body{font:16px system-ui;background:#0f172a;color:#e2e8f0;max-width:720px;margin:10vh auto;padding:20px}main{background:#1e293b;padding:28px;border-radius:16px}code{color:#5eead4}</style></head><body><main><h1>🧠 AYUSH SMP AI Bot</h1><p>Status: <b>'+ (state.connected?'Online':'Reconnecting')+'</b></p><p>Uptime: '+Math.floor((Date.now()-state.startedAt)/1000)+' sec</p><p><a href="/health">Health</a> · <a href="/api/public/status">Game status</a></p></main></body></html>'));
 app.get('/health',(_req,res)=>res.json({status:state.connected?'connected':'disconnected',uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),bot:cfg.username,errors:state.errors.length}));
 app.get('/api/public/status',(_req,res)=>{const s=gameSnapshot();delete s.inventory;res.json(s);});
+app.use('/api/admin',adminRateLimit);
 app.get('/api/admin/status',requireAdmin,(_req,res)=>res.json({game:gameSnapshot(),recentErrors:state.errors.slice(-30),recentEvents:state.events.slice(-40),recentChat:state.chat.slice(-40)}));
+app.get('/api/admin/metrics',requireAdmin,(_req,res)=>res.json({uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),connected:state.connected,reconnectAttempts:state.reconnectAttempts,lastSpawnAt:state.lastSpawnAt,lastDisconnect:state.lastDisconnect,lastAIProvider:state.lastAIProvider||null,aiPlayersInMemory:state.playerMemory.size,adminBrainBusy:state.adminBrainBusy,errorCount:state.errors.length,eventCount:state.events.length}));
 app.post('/api/admin/brain',requireAdmin,async(req,res)=>{
+  if(state.adminBrainBusy)return res.status(429).json({error:'The admin AI is already handling a request. Please wait.'});
+  state.adminBrainBusy=true;
   try{const answer=await runAdminBrain(req.body&&req.body.prompt);res.json({ok:true,answer,game:gameSnapshot()});}
   catch(e){record('ERROR','Admin brain request failed: '+e.message);res.status(500).json({error:e.message});}
+  finally{state.adminBrainBusy=false;}
 });
 app.post('/api/admin/command',requireAdmin,(req,res)=>{
   const command=String(req.body&&req.body.command||'').trim();
