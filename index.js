@@ -668,7 +668,7 @@ const BUILD_TEMPLATES={
   floor_4x4:{label:'4×4 Floor',make:(x,y,z,b)=>Array.from({length:4},(_,dx)=>Array.from({length:4},(_,dz)=>({x:x+dx,y,z:z+dz,block:b}))).flat()}
 };
 app.get('/api/admin/build/templates',requireAdmin,(_req,res)=>res.json({templates:Object.entries(BUILD_TEMPLATES).map(([id,t])=>({id,label:t.label,maxBlocks:16}))}));
-app.post('/api/admin/build/templates/preview',requireAdmin,(req,res)=>{
+app.post('/api/admin/build/templates/preview',requireAdmin,async(req,res)=>{
   try{
     const bot=state.bot;if(!bot||!state.connected||!bot.entity)return res.status(503).json({error:'Minecraft bot is not connected.'});
     const id=String(req.body&&req.body.template||''),template=BUILD_TEMPLATES[id];if(!template)return res.status(400).json({error:'Unknown build template.'});
@@ -683,7 +683,7 @@ app.post('/api/admin/build/templates/preview',requireAdmin,(req,res)=>{
   }catch(e){res.status(400).json({error:e.message});}
 });
 app.get('/api/admin/build/proposals',requireAdmin,(_req,res)=>res.json({proposals:state.buildProposals.slice(-50),count:state.buildProposals.length}));
-app.post('/api/admin/build/proposals',requireAdmin,(req,res)=>{
+app.post('/api/admin/build/proposals',requireAdmin,async(req,res)=>{
   try{
     const bot=state.bot;if(!bot||!state.connected||!bot.entity)return res.status(503).json({error:'Minecraft bot is not connected.'});
     const name=String(req.body&&req.body.name||'Manual blueprint').trim().slice(0,80)||'Manual blueprint';
