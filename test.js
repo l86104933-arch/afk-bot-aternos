@@ -160,3 +160,37 @@ test('mining live safety check rejects unloaded or missing target blocks',()=>{
  assert.match(r.reasons.join(' '),/target block no longer matches/i);
  assert.equal(r.executionEnabled,false);
 });
+
+const { createHealthReport } = require('./lib/health');
+
+test('health report marks a connected bot ready and calculates runtime metrics', () => {
+  const report = createHealthReport({
+    now: 12000, startedAt: 2000, connected: true, shuttingDown: false,
+    bot: { entity: {}, health: 18, food: 16, dimension: 'overworld' },
+    memoryUsage: { rss: 1000, heapUsed: 40, heapTotal: 80 }, errors: []
+  });
+  assert.equal(report.status, 'ready');
+  assert.equal(report.ready, true);
+  assert.equal(report.uptimeSeconds, 10);
+  assert.equal(report.memory.heapUsedPercent, 50);
+  assert.deepEqual(report.bot, { health: 18, food: 16, dimension: 'overworld' });
+});
+
+test('health report marks disconnected, missing-entity and shutdown states not ready', () => {
+  const disconnected = createHealthReport({ connected: false, bot: null });
+  assert.equal(disconnected.ready, false);
+  assert.equal(disconnected.status, 'degraded');
+  const missingEntity = createHealthReport({ connected: true, bot: { health: 20 } });
+  assert.equal(missingEntity.entityReady, false);
+  assert.equal(missingEntity.bot, null);
+  const shuttingDown = createHealthReport({ connected: true, bot: { entity: {} }, shuttingDown: true });
+  assert.equal(shuttingDown.status, 'shutting_down');
+  assert.equal(shuttingDown.ready, false);
+});
+
+test('health report safely handles missing memory and records latest error timestamp', () => {
+  const report = createHealthReport({ errors: [{ time: '2026-12-25T00:00:00.000Z' }] });
+  assert.equal(report.memory.heapUsedPercent, 0);
+  assert.equal(report.lastErrorAt, '2026-12-25T00:00:00.000Z');
+  assert.equal(report.errorCount, 1);
+});
