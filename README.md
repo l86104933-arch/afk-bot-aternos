@@ -27,6 +27,12 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 
 - Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
 
+## Nearby Resource Scout (v6.3.0)
+
+- `GET /api/admin/resources/targets?material=oak_planks` scans currently loaded blocks within 24 blocks for supported source blocks (logs, sand, clay, stone, deepslate and andesite).
+- Results include block type, coordinates and distance, sorted nearest-first; maximum 20 targets.
+- The Resource Manager dashboard includes a material selector and nearby-source scan. This is read-only: it does not pathfind, move, mine, gather or craft. Unloaded chunks are not searched.
+
 ## Resource Manager (v6.2.0)
 
 - `GET /api/admin/resources/status` returns a read-only inventory summary for the connected bot.
