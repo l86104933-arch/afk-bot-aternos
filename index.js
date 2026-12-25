@@ -172,7 +172,9 @@ function startModules(bot) {
     bot.pathfinder.setMovements(state.move);
     bot.pathfinder.setGoal(new goals.GoalNear(cfg.spawnX,cfg.spawnY,cfg.spawnZ,2));
   }
-  if(cfg.smartSurvival) every(()=>survivalPlanner(bot),2500);\n  if(cfg.autoEat) every(()=>{void autoEat(bot);},5000);\n  if(cfg.avoidMobs) every(()=>avoidNearby(bot),2500);
+  if(cfg.smartSurvival) every(()=>survivalPlanner(bot),2500);
+  if(cfg.autoEat) every(()=>{void autoEat(bot);},5000);
+  if(cfg.avoidMobs) every(()=>avoidNearby(bot),2500);
   if(cfg.combat) every(()=>attackNearbyMob(bot),1800);
   if(cfg.bedSleep) every(()=>sleepAtNight(bot),12000);
   if(cfg.chatRepeat&&cfg.chatMessages.length) {
@@ -180,7 +182,30 @@ function startModules(bot) {
   }
   record('INFO','Modules active: antiAFK='+cfg.antiAfk+', circleWalk='+cfg.circleWalk+', avoidMobs='+cfg.avoidMobs+', combat='+cfg.combat+', smartSurvival='+cfg.smartSurvival+', autoEat='+cfg.autoEat+', bedSleep='+cfg.bedSleep);
 }
-function survivalPlanner(bot) {\n  if(!bot.entity||!state.connected||bot.health<=0)return;\n  const now=Date.now();\n  if(bot.health>8) {\n    if(bot._survivalRetreatUntil&&now>=bot._survivalRetreatUntil) {bot._survivalRetreatUntil=0;if(state.move)try{bot.pathfinder.setGoal(null);}catch(_){}record('INFO','Survival retreat ended; health recovered.');}\n    return;\n  }\n  if(now<(bot._survivalRetreatUntil||0))return;\n  const here=bot.entity.position;\n  const threat=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&HOSTILE_MOBS.has(e.name)).map(e=>({entity:e,d:here.distanceTo(e.position)})).filter(x=>x.d<10).sort((a,b)=>a.d-b.d)[0];\n  if(!threat)return;\n  const dx=here.x-threat.entity.position.x,dz=here.z-threat.entity.position.z;\n  const length=Math.hypot(dx,dz)||1;\n  const tx=Math.floor(here.x+(dx/length)*8),tz=Math.floor(here.z+(dz/length)*8);\n  bot._survivalRetreatUntil=now+6000;\n  try {\n    bot.setControlState('sprint',false);bot.setControlState('jump',false);\n    if(state.move){bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(tx,Math.floor(here.y),tz,2));}\n    else {bot.setControlState('back',true);setTimeout(()=>{try{bot.setControlState('back',false);}catch(_){}},900);}\n    record('WARN','Survival planner retreat: low health '+Math.round(bot.health)+'; nearest threat '+threat.entity.name+' at '+threat.d.toFixed(1)+' blocks.');\n  } catch(e){bot._survivalRetreatUntil=0;record('WARN','Survival retreat failed: '+e.message);}\n}\n\nfunction avoidNearby(bot) {
+function survivalPlanner(bot) {
+  if(!bot.entity||!state.connected||bot.health<=0)return;
+  const now=Date.now();
+  if(bot.health>8) {
+    if(bot._survivalRetreatUntil&&now>=bot._survivalRetreatUntil) {bot._survivalRetreatUntil=0;if(state.move)try{bot.pathfinder.setGoal(null);}catch(_){}record('INFO','Survival retreat ended; health recovered.');}
+    return;
+  }
+  if(now<(bot._survivalRetreatUntil||0))return;
+  const here=bot.entity.position;
+  const threat=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&HOSTILE_MOBS.has(e.name)).map(e=>({entity:e,d:here.distanceTo(e.position)})).filter(x=>x.d<10).sort((a,b)=>a.d-b.d)[0];
+  if(!threat)return;
+  const dx=here.x-threat.entity.position.x,dz=here.z-threat.entity.position.z;
+  const length=Math.hypot(dx,dz)||1;
+  const tx=Math.floor(here.x+(dx/length)*8),tz=Math.floor(here.z+(dz/length)*8);
+  bot._survivalRetreatUntil=now+6000;
+  try {
+    bot.setControlState('sprint',false);bot.setControlState('jump',false);
+    if(state.move){bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(tx,Math.floor(here.y),tz,2));}
+    else {bot.setControlState('back',true);setTimeout(()=>{try{bot.setControlState('back',false);}catch(_){}},900);}
+    record('WARN','Survival planner retreat: low health '+Math.round(bot.health)+'; nearest threat '+threat.entity.name+' at '+threat.d.toFixed(1)+' blocks.');
+  } catch(e){bot._survivalRetreatUntil=0;record('WARN','Survival retreat failed: '+e.message);}
+}
+
+function avoidNearby(bot) {
   if(!bot.entity) return;
   const threats=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&HOSTILE_MOBS.has(e.name)&&bot.entity.position.distanceTo(e.position)<4);
   if(threats.length){bot.setControlState('back',true);setTimeout(()=>{try{bot.setControlState('back',false);}catch(_){}},450);}
