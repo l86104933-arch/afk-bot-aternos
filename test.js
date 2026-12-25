@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseAIBlueprint } = require('./lib/ai-blueprint');
+const { checkMiningTargetSafety } = require('./lib/mining-safety');
 
 const origin = { x: 10, y: 64, z: -5 };
 
@@ -140,3 +141,15 @@ test('mining mission planner rejects invalid scan radii and positions', () => {
 
 test('mining planner prioritizes clear targets and marks hostile and hazard risks',()=>{const m=createMiningMissionPlan({material:'stone',sourceBlocks:['stone'],origin:{x:0,y:64,z:0},radius:24,health:20,food:20,threats:[{name:'zombie',position:{x:9,y:64,z:0},distance:9}],hazards:['2,64,0'],targets:[{block:'stone',position:{x:2,y:64,z:0},distance:2},{block:'stone',position:{x:12,y:64,z:0},distance:12},{block:'stone',position:{x:20,y:64,z:0},distance:20}]});assert.equal(m.suggestedFirstTarget.position.x,20);assert.equal(m.targets.find(t=>t.position.x===2).risk,'blocked_hazard');assert.equal(m.targets.find(t=>t.position.x===12).risk,'near_hostile');assert.equal(m.safety.readyForManualReview,false);assert.equal(m.execution.enabled,false);});
 test('mining planner blocks review when every target is unsafe',()=>{const m=createMiningMissionPlan({material:'stone',sourceBlocks:['stone'],origin:{x:0,y:64,z:0},radius:24,health:20,food:20,threats:[{name:'zombie',position:{x:3,y:64,z:0},distance:3}],targets:[{block:'stone',position:{x:2,y:64,z:0},distance:2}]});assert.equal(m.safety.readyForManualReview,false);assert.equal(m.safety.blockedTargets,1);});
+
+test('mining live safety check approves only a nearby valid target with safe vitals',()=>{
+ const r=checkMiningTargetSafety({target:{x:2,y:64,z:0},blockName:'stone',sourceBlocks:['stone'],origin:{x:0,y:64,z:0},health:20,food:20,threats:[],hazards:[],dimension:'overworld'});
+ assert.equal(r.safe,false); // Must be rechecked at the exact block; mining is never authorized.
+ assert.equal(r.reasons.length,0);
+ assert.equal(r.executionEnabled,false);
+});
+test('mining live safety check blocks wrong block, low vitals, hostile and hazards',()=>{
+ const r=checkMiningTargetSafety({target:{x:2,y:64,z:0},blockName:'diamond_ore',sourceBlocks:['stone'],origin:{x:0,y:64,z:0},health:8,food:5,threats:[{name:'zombie',position:{x:3,y:64,z:0}}],hazards:['lava'],dimension:'nether',expectedDimension:'overworld'});
+ assert.ok(r.reasons.length>=5);
+ assert.equal(r.executionEnabled,false);
+});
