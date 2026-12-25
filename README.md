@@ -13,7 +13,7 @@ Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adap
 - Exponential auto-reconnect; no periodic leave/rejoin cycle.
 - Anti-AFK, look-around, optional sneak/jump and pathfinder movement.
 - Optional mob avoidance; adaptive hostile combat with target filtering, best available sword/axe selection, approach and low-health retreat. The smart survival planner (enabled by default; set `SMART_SURVIVAL=false` to disable) checks every 2.5 seconds and, at 8 HP or lower, retreats from a nearby hostile mob instead of initiating combat. Auto-eat now also checks inventory every 5 seconds when `AUTO_EAT=true`.
-- Auto-eat, bed-sleep, auto-login/register, optional repeating chat and Discord connection/error alerts.
+- Auto-eat (food safety/priority selection), bed-sleep, auto-login/register, optional repeating chat and Discord connection/error alerts.
 - AI chat companion plus an Antigravity-style autonomous task agent: creates a task plan, runs safe game/research tools, records a step-by-step event artifact, and exposes background task polling through the secured admin API.
 - Zero-cost API routing only: Gemini API Free tier, Groq Free plan, and OpenRouter `openrouter/free` (or model IDs ending `:free`). `AI_PROVIDER=auto` tries configured free providers; paid OpenRouter model IDs are blocked.
 - Persistent curated knowledge base: the admin brain and `!ai` companion retrieve relevant saved notes before answering. Knowledge is stored as `data/knowledge.json`; mount a Railway Volume and set `KNOWLEDGE_DIR` to its mount path if it must survive redeploys/restarts.
@@ -22,11 +22,12 @@ Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adap
 - Live game awareness: position, health, hunger, dimension, weather, nearby entities, players and inventory.
 
 ## Railway Variables
-Set MC_HOST=ayushop.aternos.me, MC_PORT=58107, MC_VERSION=1.21.11, BOT_USERNAME and a long random ADMIN_API_TOKEN.
-Add only free API keys you choose: GEMINI_API_KEY (Google AI Studio free tier), GROQ_API_KEY (Groq free plan), and/or OPENROUTER_API_KEY (use `OPENROUTER_MODEL=openrouter/free`; paid model IDs are rejected). Keep `AI_PROVIDER=auto` for free-provider fallback. Do not add paid API keys.
+Copy `.env.example` as a reference and set MC_HOST, MC_PORT, MC_VERSION, BOT_USERNAME, and a long random ADMIN_API_TOKEN in Railway Variables. Only free-tier AI providers are supported: GEMINI_API_KEY, GROQ_API_KEY, and OPENROUTER_API_KEY. OpenRouter must use `openrouter/free` or a model ID ending in `:free`; paid model IDs are blocked. `AI_PROVIDER=auto` enables fallback across configured free providers. Never commit real keys or passwords.
 Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for alerts. Keep all secrets only in Railway Variables.
 
-- Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.\n\n## Important limits
+- Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
+
+## Important limits
 - Combat is a rules-based Mineflayer controller, not a human pro-player. It does not yet train itself from YouTube or browse/store tutorials automatically.
 - Test combat in a safe area. Mineflayer and server version support can affect movement and combat.
 - Aternos ports may change; automated clients can be disconnected and uptime is not guaranteed.
@@ -35,7 +36,8 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 - Admin API responses include no-store/security headers and are rate-limited to 60 requests per IP per minute; only one admin AI request runs at a time.
 - Free-tier AI safety guard: `AI_DAILY_CALL_LIMIT` caps all provider attempts per UTC day (default 100), while `AI_PROVIDER_DAILY_LIMIT` caps each provider (default 60). Usage and failed attempts are visible in `/api/admin/metrics`; limits reset at 00:00 UTC. These are local request caps, not provider balance checks, so configure conservatively. Daily counters are atomically saved to `KNOWLEDGE_DIR/ai-usage.json` and restored after restarts. On Railway, mount a persistent Volume at the same `KNOWLEDGE_DIR` path (for example `/data`) to retain counters across redeploys; without persistent storage, the file may be lost. This is still a local guard, not a hard provider billing/quota guarantee.
 - `POST /api/admin/agent` with `{ "prompt": "..." }` starts a background task and returns a `taskId`; poll `GET /api/admin/agent/:id` for its plan, timeline, tool results, status and final report. `GET /api/admin/agent` lists recent runs. The agent uses only the existing safe tool allowlist; task artifacts are persisted in `KNOWLEDGE_DIR/agent-runs.json`; unfinished tasks are marked interrupted after a restart. Each task is capped at three game-changing actions, and transmitted actions are labeled unverified until independently confirmed.
-- `GET /api/admin/metrics` (Bearer `ADMIN_API_TOKEN`) reports uptime, reconnects, last spawn/disconnect, AI provider, and in-memory diagnostics counts without exposing secrets.
+- `GET /api/admin/metrics` (Bearer `ADMIN_API_TOKEN`) reports uptime, reconnects, last spawn/disconnect, AI provider, and diagnostics counts without exposing secrets.
+- Runtime files under `KNOWLEDGE_DIR` are local data and are excluded from Git by `.gitignore`; use a persistent Railway Volume mounted at `/data` and set `KNOWLEDGE_DIR=/data`.
 - `GET /api/admin/learn/youtube?q=<search>` searches YouTube videos (requires `YOUTUBE_API_KEY`).
 - `GET /api/admin/learn/web?q=<search>` uses Wikipedia's free search API; no key required.
 - `POST /api/admin/council` with JSON `{ "prompt": "..." }` asks each configured free provider with a different expert role. It makes multiple free-tier requests, so quotas still apply.
