@@ -775,7 +775,11 @@ app.post('/api/admin/resources/mission-plan',requireAdmin,(req,res)=>{
   try{
     const positions=bot.findBlocks({matching:block=>sourceBlocks.includes(block.name),maxDistance:radius,count:20});
     const targets=positions.map(position=>{const block=bot.blockAt(position);return block?{block:block.name,position:{x:position.x,y:position.y,z:position.z},distance:+bot.entity.position.distanceTo(position).toFixed(1)}:null;}).filter(Boolean);
-    const mission=createMiningMissionPlan({material,sourceBlocks,targets,origin:{x:bot.entity.position.x,y:bot.entity.position.y,z:bot.entity.position.z},dimension:bot.game.dimension||'unknown',health:Number(bot.health)||0,food:Number(bot.food)||0,radius});
+    const origin=bot.entity.position;
+    const threats=Object.values(bot.entities).filter(entity=>entity.type==='mob'&&entity.position&&HOSTILE_MOBS.has(entity.name)).map(entity=>({name:entity.name,position:{x:entity.position.x,y:entity.position.y,z:entity.position.z},distance:+origin.distanceTo(entity.position).toFixed(1)}));
+    const hazards=[];
+    for(const target of targets){const p=target.position;const adjacent=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];if(adjacent.some(([dx,dy,dz])=>{const b=bot.blockAt(new (origin.constructor)(p.x+dx,p.y+dy,p.z+dz));return b&&['lava','fire','soul_fire','cactus','magma_block'].includes(b.name);}))hazards.push(p.x+','+p.y+','+p.z);}
+    const mission=createMiningMissionPlan({material,sourceBlocks,targets,threats,hazards,origin:{x:origin.x,y:origin.y,z:origin.z},dimension:bot.game.dimension||'unknown',health:Number(bot.health)||0,food:Number(bot.food)||0,radius});
     res.json({ok:true,mission,approvalRequired:false,executionEnabled:false,note:'Mission planning only. No pathfinding, movement, digging, mining, item pickup or tool use is performed.'});
   }catch(e){res.status(500).json({error:'Mining mission planning failed: '+e.message});}
 });
