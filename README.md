@@ -17,7 +17,7 @@ Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adap
 - OpenAI, Gemini, DeepSeek, Claude (native Anthropic Messages API), and Kimi (Moonshot OpenAI-compatible API) provider routing. `AI_PROVIDER=auto` tries configured providers in order; this is fallback, not a fused model or shared training.
 - Persistent curated knowledge base: the admin brain and `!ai` companion retrieve relevant saved notes before answering. Knowledge is stored as `data/knowledge.json`; mount a Railway Volume and set `KNOWLEDGE_DIR` to its mount path if it must survive redeploys/restarts.
 - YouTube research endpoint: admin can search public video metadata; reviewed notes/transcripts can be ingested into the knowledge base. Search does not automatically extract video transcripts or autonomously train the model.
-- Optional Brave web research endpoint returns source links/snippets; the admin can compare independent answers from every configured AI provider through the model council endpoint.
+- Optional Brave web research endpoint returns source links/snippets; the admin brain can search web/YouTube during a question, and the model council compares independent answers from every configured AI provider.
 - Live game awareness: position, health, hunger, dimension, weather, nearby entities, players and inventory.
 
 ## Railway Variables
