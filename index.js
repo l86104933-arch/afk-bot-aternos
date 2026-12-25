@@ -19,6 +19,7 @@ const cfg = {
   youtubeKey: env.YOUTUBE_API_KEY || '',
   aiDailyCallLimit: Number(env.AI_DAILY_CALL_LIMIT || 100), aiProviderDailyLimit: Number(env.AI_PROVIDER_DAILY_LIMIT || 60),
   knowledgeDir: env.KNOWLEDGE_DIR || path.join(__dirname,'data'),
+  playerMemoryPersist: env.PLAYER_MEMORY_PERSIST !== 'false',
   aiProvider: String(env.AI_PROVIDER || 'auto').toLowerCase(),
   adminToken: env.ADMIN_API_TOKEN || '', discordWebhook: env.DISCORD_WEBHOOK_URL || '',
   antiAfk: env.ANTI_AFK !== 'false', sneak: env.ANTI_AFK_SNEAK === 'true',
@@ -79,7 +80,11 @@ function every(fn,ms) { const id=setInterval(()=>{try{if(state.connected) fn();}
 const knowledgeFile=path.join(cfg.knowledgeDir,'knowledge.json');
 const aiUsageFile=path.join(cfg.knowledgeDir,'ai-usage.json');
 const agentRunsFile=path.join(cfg.knowledgeDir,'agent-runs.json');
+const playerMemoryFile=path.join(cfg.knowledgeDir,'player-memory.json');
+const worldMemoryFile=path.join(cfg.knowledgeDir,'world-memory.json');
 let agentSaveChain=Promise.resolve();
+let playerMemorySaveChain=Promise.resolve();
+let worldMemorySaveChain=Promise.resolve();
 async function saveAgentRuns(){
   const snapshot=state.agentRuns.slice(-30).map(t=>({...t,events:(t.events||[]).slice(-80)}));
   agentSaveChain=agentSaveChain.catch(()=>{}).then(async()=>{
@@ -107,6 +112,55 @@ async function loadAgentRuns(){
   record('INFO','Agent history loaded: '+state.agentRuns.length+' tasks');
   await saveAgentRuns();
 }
+
+async function savePlayerMemory(){
+  if(!cfg.playerMemoryPersist)return;
+  const snapshot=Array.from(state.playerMemory.entries()).slice(-100).map(([name,history])=>[name,history.slice(-12)]);
+  playerMemorySaveChain=playerMemorySaveChain.catch(()=>{}).then(async()=>{
+    await fs.promises.mkdir(cfg.knowledgeDir,{recursive:true});
+    const temp=playerMemoryFile+'.tmp';
+    await fs.promises.writeFile(temp,JSON.stringify(snapshot),'utf8');
+    await fs.promises.rename(temp,playerMemoryFile);
+  });
+  try{await playerMemorySaveChain;}catch(e){record('WARN','Player memory could not be persisted: '+e.message);}
+}
+async function loadPlayerMemory(){
+  if(!cfg.playerMemoryPersist){record('INFO','Persistent player memory disabled by config');return;}
+  try{
+    const saved=JSON.parse(await fs.promises.readFile(playerMemoryFile,'utf8'));
+    if(Array.isArray(saved)) for(const entry of saved.slice(-100)){
+      if(!Array.isArray(entry)||typeof entry[0]!=='string'||!Array.isArray(entry[1]))continue;
+      const history=entry[1].filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').slice(-12);
+      if(history.length)state.playerMemory.set(entry[0].slice(0,32),history);
+    }
+  }catch(e){if(e.code!=='ENOENT')record('WARN','Player memory load failed: '+e.message);}
+  record('INFO','Persistent player memories loaded: '+state.playerMemory.size);
+}
+async function saveWorldMemory(){
+  const snapshot=state.worldMemory.slice(-200);
+  worldMemorySaveChain=worldMemorySaveChain.catch(()=>{}).then(async()=>{
+    await fs.promises.mkdir(cfg.knowledgeDir,{recursive:true});
+    const temp=worldMemoryFile+'.tmp';
+    await fs.promises.writeFile(temp,JSON.stringify(snapshot),'utf8');
+    await fs.promises.rename(temp,worldMemoryFile);
+  });
+  try{await worldMemorySaveChain;}catch(e){record('WARN','World memory could not be persisted: '+e.message);}
+}
+async function loadWorldMemory(){
+  try{const saved=JSON.parse(await fs.promises.readFile(worldMemoryFile,'utf8'));if(Array.isArray(saved))state.worldMemory=saved.filter(x=>x&&typeof x.time==='string').slice(-200);}
+  catch(e){if(e.code!=='ENOENT')record('WARN','World memory load failed: '+e.message);}
+  record('INFO','World memory loaded: '+state.worldMemory.length+' snapshots');
+}
+function captureWorldMemory(bot){
+  if(!bot||!bot.entity||!state.connected)return;
+  const p=bot.entity.position;
+  const snapshot={time:new Date().toISOString(),dimension:bot.game.dimension||'unknown',position:{x:Math.round(p.x),y:Math.round(p.y),z:Math.round(p.z)},health:Math.round(bot.health),food:Math.round(bot.food),weather:bot.isRaining?'rain':'clear',nearby:Object.values(bot.entities).filter(e=>e.position&&p.distanceTo(e.position)<16&&e.type==='mob').slice(0,12).map(e=>({name:e.name||e.type,distance:+p.distanceTo(e.position).toFixed(1)})),inventory:bot.inventory.items().slice(0,20).map(i=>({name:i.name,count:i.count}))};
+  const previous=state.worldMemory[state.worldMemory.length-1];
+  if(previous&&previous.dimension===snapshot.dimension&&Math.abs(previous.position.x-snapshot.position.x)<8&&Math.abs(previous.position.y-snapshot.position.y)<5&&Math.abs(previous.position.z-snapshot.position.z)<8&&Date.now()-Date.parse(previous.time)<300000)return;
+  state.worldMemory.push(snapshot);if(state.worldMemory.length>200)state.worldMemory.shift();
+  void saveWorldMemory();
+}
+
 async function loadKnowledge(){try{const raw=await fs.promises.readFile(knowledgeFile,'utf8');const parsed=JSON.parse(raw);state.knowledge=Array.isArray(parsed)?parsed.slice(-500):[];}catch(e){if(e.code!=='ENOENT')record('WARN','Knowledge load failed: '+e.message);}state.knowledgeLoaded=true;record('INFO','Knowledge base loaded: '+state.knowledge.length+' entries');}
 async function saveKnowledge(){await fs.promises.mkdir(cfg.knowledgeDir,{recursive:true});const temp=knowledgeFile+'.tmp';await fs.promises.writeFile(temp,JSON.stringify(state.knowledge.slice(-500),null,2),'utf8');await fs.promises.rename(temp,knowledgeFile);}
 function relevantKnowledge(query,limit=5){const terms=String(query||'').toLowerCase().split(/[^a-z0-9]+/).filter(x=>x.length>2);return state.knowledge.map(k=>({...k,score:terms.reduce((n,t)=>n+((k.title+' '+k.content).toLowerCase().includes(t)?1:0),0)})).filter(k=>k.score>0).sort((a,b)=>b.score-a.score).slice(0,limit).map(({id,title,sourceUrl,content})=>({id,title,sourceUrl,content:content.slice(0,1800)}));}
@@ -192,6 +246,7 @@ function createBot() {
 function reasonText(reason) { try{return typeof reason==='string'?reason:JSON.stringify(reason);}catch(_){return String(reason);} }
 
 function startModules(bot) {
+  every(()=>captureWorldMemory(bot),60000);
   if(cfg.antiAfk) {
     if(cfg.sneak) bot.setControlState('sneak',true);
     every(()=>{ if(!bot.entity) return; bot.look(Math.random()*Math.PI*2,(Math.random()-.5)*.2,true); if(Math.random()<.45){bot.setControlState('jump',true);setTimeout(()=>{try{bot.setControlState('jump',false);}catch(_){}},160);} },25000);
@@ -306,6 +361,7 @@ function handlePlayerChat(username,message) {
   }
   if(lower==='!ai reset') {
     state.playerMemory.delete(username);
+    void savePlayerMemory();
     sendChat(username+': Your AI chat memory has been reset.');
     return;
   }
@@ -330,9 +386,13 @@ async function askPlayerAI(username,question) {
     ];
     const answer=await callModel(messages,[]);
     const reply=String(answer&&answer.content||'AI response unavailable.').replace(/[\\r\\n§]/g,' ').trim().slice(0,180);
-    history.push({role:'user',content:prompt.slice(0,700)},{role:'assistant',content:reply});
-    state.playerMemory.set(username,history.slice(-12));
-    if(state.playerMemory.size>100) state.playerMemory.delete(state.playerMemory.keys().next().value);
+    const safeToRemember=!/\\/login\\b|\\/register\\b|password|passcode|api[_ -]?key|token\\s*[:=]|bearer\\s+/i.test(question);
+    if(safeToRemember){
+      history.push({role:'user',content:prompt.slice(0,700)},{role:'assistant',content:reply});
+      state.playerMemory.set(username,history.slice(-12));
+      if(state.playerMemory.size>100) state.playerMemory.delete(state.playerMemory.keys().next().value);
+      void savePlayerMemory();
+    }
     sendChat(username+': '+reply);
   } catch(e){record('ERROR','Player AI failed: '+e.message);sendChat(username+': AI thoda busy hai, baad mein try karo.');}
   finally {state.aiBusy.delete(username);}
@@ -476,7 +536,7 @@ app.get('/health',(_req,res)=>res.json({status:state.connected?'connected':'disc
 app.get('/api/public/status',(_req,res)=>{const s=gameSnapshot();delete s.inventory;res.json(s);});
 app.use('/api/admin',adminRateLimit);
 app.get('/api/admin/status',requireAdmin,(_req,res)=>res.json({game:gameSnapshot(),recentErrors:state.errors.slice(-30),recentEvents:state.events.slice(-40),recentChat:state.chat.slice(-40)}));
-app.get('/api/admin/metrics',requireAdmin,(_req,res)=>res.json({aiUsage:currentAIUsage(),aiDailyCallLimit:cfg.aiDailyCallLimit,aiProviderDailyLimit:cfg.aiProviderDailyLimit,uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),connected:state.connected,reconnectAttempts:state.reconnectAttempts,lastSpawnAt:state.lastSpawnAt,lastDisconnect:state.lastDisconnect,lastAIProvider:state.lastAIProvider||null,configuredAIProviders:['gemini','groq','openrouter'].filter(n=>({gemini:cfg.geminiKey,groq:cfg.groqKey,openrouter:cfg.openrouterKey}[n])),aiPlayersInMemory:state.playerMemory.size,knowledgeEntries:state.knowledge.length,adminBrainBusy:state.adminBrainBusy,errorCount:state.errors.length,eventCount:state.events.length,agentRuns:state.agentRuns.length,activeAgentTasks:state.agentRuns.filter(t=>t.status==='running'||t.status==='queued').length}));
+app.get('/api/admin/metrics',requireAdmin,(_req,res)=>res.json({aiUsage:currentAIUsage(),aiDailyCallLimit:cfg.aiDailyCallLimit,aiProviderDailyLimit:cfg.aiProviderDailyLimit,uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),connected:state.connected,reconnectAttempts:state.reconnectAttempts,lastSpawnAt:state.lastSpawnAt,lastDisconnect:state.lastDisconnect,lastAIProvider:state.lastAIProvider||null,configuredAIProviders:['gemini','groq','openrouter'].filter(n=>({gemini:cfg.geminiKey,groq:cfg.groqKey,openrouter:cfg.openrouterKey}[n])),aiPlayersInMemory:state.playerMemory.size,persistentPlayerMemory:cfg.playerMemoryPersist,worldMemorySnapshots:state.worldMemory.length,knowledgeEntries:state.knowledge.length,adminBrainBusy:state.adminBrainBusy,errorCount:state.errors.length,eventCount:state.events.length,agentRuns:state.agentRuns.length,activeAgentTasks:state.agentRuns.filter(t=>t.status==='running'||t.status==='queued').length}));
 app.get('/api/admin/knowledge',requireAdmin,(_req,res)=>res.json({count:state.knowledge.length,items:state.knowledge.map(({id,title,sourceUrl,createdAt})=>({id,title,sourceUrl,createdAt}))}));
 app.post('/api/admin/knowledge',requireAdmin,async(req,res)=>{
   try{const title=String(req.body&&req.body.title||'').trim().slice(0,160),content=String(req.body&&req.body.content||'').trim().slice(0,12000),sourceUrl=String(req.body&&req.body.sourceUrl||'').trim().slice(0,500);
@@ -570,5 +630,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v4.8.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
-void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns()]).finally(()=>createBot());
+record('INFO','AYUSH SMP AI Bot v4.9.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns(),loadPlayerMemory(),loadWorldMemory()]).finally(()=>createBot());
