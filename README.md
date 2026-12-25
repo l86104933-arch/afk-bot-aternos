@@ -27,6 +27,13 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 
 - Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
 
+## Control center, survival intelligence and exploration (v5.1.0)
+- The root URL (`/`) now serves a responsive admin control center. Enter `ADMIN_API_TOKEN` in the page to load metrics, survival assessment, world snapshots, agent tasks and strategy history. The token is stored in that browser's local storage; do not use this on a shared device.
+- `GET /api/admin/survival/assessment` returns a read-only health, hunger and nearby-hostile assessment.
+- `GET /api/admin/explore/nearby?target=ores|ancient_debris|village_blocks` performs a bounded 24-block read-only scan (up to 20 matches). It does not mine, move, or change blocks.
+- The AI agent has read-only `get_survival_assessment` and `explore_nearby_blocks` tools for planning.
+- Autonomous building remains disabled: the dashboard does not place or break blocks. A future builder must require an explicit, reviewed plan and per-build approval.
+
 ## Persistent memory and strategy learning (v5.0.0)
 - AI chat history is stored per Minecraft username in `KNOWLEDGE_DIR/player-memory.json` (maximum 100 players and 12 messages per player). Set `PLAYER_MEMORY_PERSIST=false` to disable disk persistence; `!ai reset` deletes that player's saved chat history. Password/login-like questions are not saved.
 - Strategy outcomes can be recorded through `POST /api/admin/strategies` with `{ "name": "...", "outcome": "success|failure", "notes": "..." }`. The last 100 observations are atomically stored in `KNOWLEDGE_DIR/strategies.json`; matching outcomes are supplied to the autonomous agent as evidence, not guarantees or model retraining. Read them through `GET /api/admin/strategies`.
