@@ -25,7 +25,7 @@ const cfg = {
   circleWalk: env.CIRCLE_WALK === 'true', circleRadius: Number(env.CIRCLE_RADIUS || 3),
   randomJump: env.RANDOM_JUMP === 'true', lookAround: env.LOOK_AROUND !== 'false',
   avoidMobs: env.AVOID_MOBS === 'true', combat: env.AUTO_ATTACK_MOBS === 'true',
-  smartCombat: env.SMART_COMBAT !== 'false', combatStyle: env.COMBAT_STYLE || 'adaptive',
+  smartCombat: env.SMART_COMBAT !== 'false', smartSurvival: env.SMART_SURVIVAL !== 'false', combatStyle: env.COMBAT_STYLE || 'adaptive',
   autoEat: env.AUTO_EAT === 'true', bedSleep: env.BED_SLEEP === 'true',
   chatRepeat: env.CHAT_REPEAT === 'true', chatRepeatMs: Number(env.CHAT_REPEAT_MS || 300000),
   chatMessages: (env.CHAT_MESSAGES || '').split('|').map(x => x.trim()).filter(Boolean),
@@ -166,27 +166,27 @@ function startModules(bot) {
   if(cfg.randomJump) every(()=>{bot.setControlState('jump',true);setTimeout(()=>{try{bot.setControlState('jump',false);}catch(_){}},180);},30000);
   if(cfg.circleWalk && state.move) {
     let angle=0,last=0;
-    every(()=>{if(!bot.entity||Date.now()-last<4000)return;last=Date.now();const p=bot.entity.position;const x=Math.floor(p.x+Math.cos(angle)*cfg.circleRadius),z=Math.floor(p.z+Math.sin(angle)*cfg.circleRadius);angle+=Math.PI/4;bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(x,Math.floor(p.y),z,1));},5000);
+    every(()=>{if(!bot.entity||Date.now()-last<4000||Date.now()<(bot._survivalRetreatUntil||0))return;last=Date.now();const p=bot.entity.position;const x=Math.floor(p.x+Math.cos(angle)*cfg.circleRadius),z=Math.floor(p.z+Math.sin(angle)*cfg.circleRadius);angle+=Math.PI/4;bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(x,Math.floor(p.y),z,1));},5000);
   }
   if(cfg.spawnX!==null&&cfg.spawnY!==null&&cfg.spawnZ!==null&&state.move) {
     bot.pathfinder.setMovements(state.move);
     bot.pathfinder.setGoal(new goals.GoalNear(cfg.spawnX,cfg.spawnY,cfg.spawnZ,2));
   }
-  if(cfg.avoidMobs) every(()=>avoidNearby(bot),2500);
+  if(cfg.smartSurvival) every(()=>survivalPlanner(bot),2500);\n  if(cfg.autoEat) every(()=>{void autoEat(bot);},5000);\n  if(cfg.avoidMobs) every(()=>avoidNearby(bot),2500);
   if(cfg.combat) every(()=>attackNearbyMob(bot),1800);
   if(cfg.bedSleep) every(()=>sleepAtNight(bot),12000);
   if(cfg.chatRepeat&&cfg.chatMessages.length) {
     let i=0; every(()=>{sendChat(cfg.chatMessages[i++%cfg.chatMessages.length]);},Math.max(60000,cfg.chatRepeatMs));
   }
-  record('INFO','Modules active: antiAFK='+cfg.antiAfk+', circleWalk='+cfg.circleWalk+', avoidMobs='+cfg.avoidMobs+', combat='+cfg.combat+', autoEat='+cfg.autoEat+', bedSleep='+cfg.bedSleep);
+  record('INFO','Modules active: antiAFK='+cfg.antiAfk+', circleWalk='+cfg.circleWalk+', avoidMobs='+cfg.avoidMobs+', combat='+cfg.combat+', smartSurvival='+cfg.smartSurvival+', autoEat='+cfg.autoEat+', bedSleep='+cfg.bedSleep);
 }
-function avoidNearby(bot) {
+function survivalPlanner(bot) {\n  if(!bot.entity||!state.connected||bot.health<=0)return;\n  const now=Date.now();\n  if(bot.health>8) {\n    if(bot._survivalRetreatUntil&&now>=bot._survivalRetreatUntil) {bot._survivalRetreatUntil=0;if(state.move)try{bot.pathfinder.setGoal(null);}catch(_){}record('INFO','Survival retreat ended; health recovered.');}\n    return;\n  }\n  if(now<(bot._survivalRetreatUntil||0))return;\n  const here=bot.entity.position;\n  const threat=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&HOSTILE_MOBS.has(e.name)).map(e=>({entity:e,d:here.distanceTo(e.position)})).filter(x=>x.d<10).sort((a,b)=>a.d-b.d)[0];\n  if(!threat)return;\n  const dx=here.x-threat.entity.position.x,dz=here.z-threat.entity.position.z;\n  const length=Math.hypot(dx,dz)||1;\n  const tx=Math.floor(here.x+(dx/length)*8),tz=Math.floor(here.z+(dz/length)*8);\n  bot._survivalRetreatUntil=now+6000;\n  try {\n    bot.setControlState('sprint',false);bot.setControlState('jump',false);\n    if(state.move){bot.pathfinder.setMovements(state.move);bot.pathfinder.setGoal(new goals.GoalNear(tx,Math.floor(here.y),tz,2));}\n    else {bot.setControlState('back',true);setTimeout(()=>{try{bot.setControlState('back',false);}catch(_){}},900);}\n    record('WARN','Survival planner retreat: low health '+Math.round(bot.health)+'; nearest threat '+threat.entity.name+' at '+threat.d.toFixed(1)+' blocks.');\n  } catch(e){bot._survivalRetreatUntil=0;record('WARN','Survival retreat failed: '+e.message);}\n}\n\nfunction avoidNearby(bot) {
   if(!bot.entity) return;
   const threats=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&HOSTILE_MOBS.has(e.name)&&bot.entity.position.distanceTo(e.position)<4);
   if(threats.length){bot.setControlState('back',true);setTimeout(()=>{try{bot.setControlState('back',false);}catch(_){}},450);}
 }
 async function attackNearbyMob(bot) {
-  if(!bot.entity || bot._smartCombatBusy || bot.health<=0) return;
+  if(!bot.entity || bot._smartCombatBusy || bot.health<=0 || Date.now()<(bot._survivalRetreatUntil||0)) return;
   const target=Object.values(bot.entities).filter(e=>e.type==='mob'&&e.position&&HOSTILE_MOBS.has(e.name)&&bot.entity.position.distanceTo(e.position)<5).sort((a,b)=>bot.entity.position.distanceTo(a.position)-bot.entity.position.distanceTo(b.position))[0];
   if(!target) return; bot._smartCombatBusy=true;
   try {
@@ -467,5 +467,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v4.3.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v4.4.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
 void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage)]).finally(()=>createBot());
