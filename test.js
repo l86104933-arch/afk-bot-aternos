@@ -32,3 +32,32 @@ test('rejects duplicate coordinates, malformed JSON and oversized blueprints', (
 test('rejects invalid origins', () => {
   assert.throws(() => parseAIBlueprint('{"blocks":[{"dx":0,"dy":0,"dz":0,"block":"stone"}]}', { x: 1.2, y: 64, z: 0 }), /origin/);
 });
+
+const { createBuildLock } = require('./lib/build-lock');
+
+test('build lock prevents overlapping approvals and releases for the next build', () => {
+  const lock = createBuildLock();
+  const releaseFirst = lock.acquire('proposal-a');
+  assert.equal(typeof releaseFirst, 'function');
+  assert.equal(lock.isBusy(), true);
+  assert.equal(lock.activeId(), 'proposal-a');
+  assert.equal(lock.acquire('proposal-b'), null);
+  releaseFirst();
+  assert.equal(lock.isBusy(), false);
+  const releaseSecond = lock.acquire('proposal-b');
+  assert.equal(typeof releaseSecond, 'function');
+  assert.equal(lock.activeId(), 'proposal-b');
+  releaseSecond();
+});
+
+test('build lock release is idempotent and cannot clear a later owner', () => {
+  const lock = createBuildLock();
+  const releaseA = lock.acquire('a');
+  releaseA();
+  const releaseB = lock.acquire('b');
+  releaseA();
+  assert.equal(lock.activeId(), 'b');
+  releaseB();
+  assert.equal(lock.activeId(), null);
+  assert.equal(lock.acquire(''), null);
+});
