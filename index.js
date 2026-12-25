@@ -431,6 +431,7 @@ async function runAdminBrain(request,task=null) {
   const plan=String(planMsg&&planMsg.content||'Inspect current game state, choose safe actions, and verify results.').slice(0,2400);
   if(task){task.plan=plan;agentEvent(task,'plan',plan);}
   const messages=[{role:'system',content:system+'\\nApproved execution plan: '+plan},{role:'user',content:userPrompt}];
+  let actionCount=task?(task.actionCount||0):0;
   for(let turn=0;turn<4;turn++) {
     const msg=await callModel(messages,brainTools);
     if(!msg) throw new Error('AI returned an empty response.');
@@ -448,9 +449,9 @@ async function runAdminBrain(request,task=null) {
       try{
         if(parseError)throw new Error(parseError);
         const mutating=['send_server_message','run_safe_server_command','move_bot_near'].includes(toolName);
-        if(mutating&&task&&(task.actionCount||0)>=3)throw new Error('Safety limit: this task may perform at most 3 game-changing actions.');
+        if(mutating&&actionCount>=3)throw new Error('Safety limit: this task may perform at most 3 game-changing actions.');
         result=await executeBrainTool(toolName,args);
-        if(mutating&&task){task.actionCount=(task.actionCount||0)+1;agentEvent(task,'action_sent_unverified',toolName+' sent; server-side effect is not yet independently confirmed.');}
+        if(mutating){actionCount++;if(task){task.actionCount=actionCount;agentEvent(task,'action_sent_unverified',toolName+' sent; server-side effect is not yet independently confirmed.');}}
       }catch(e){result={error:e.message};}
       if(task)agentEvent(task,result&&result.error?'tool_failed':'tool_result',toolName+': '+JSON.stringify(result));
       messages.push({role:'tool',tool_call_id:tc.id,content:JSON.stringify(result)});
