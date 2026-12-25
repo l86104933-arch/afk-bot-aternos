@@ -1,8 +1,8 @@
 {
   "name": "minecraft-afk-bot",
-  "version": "4.5.0",
+  "version": "4.6.0",
   "private": true,
-  "description": "Mineflayer survival bot with multi-provider AI, autonomous task planning and verified tool execution.",
+  "description": "Mineflayer survival bot with free-tier AI, autonomous planning, persistent task history and verified tool execution.",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
