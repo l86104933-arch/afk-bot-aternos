@@ -1,0 +1,34 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { parseAIBlueprint } = require('./lib/ai-blueprint');
+
+const origin = { x: 10, y: 64, z: -5 };
+
+test('parses a valid blueprint and converts offsets to world coordinates', () => {
+  const result = parseAIBlueprint('{"name":"Small hut","blocks":[{"dx":1,"dy":0,"dz":2,"block":"oak_planks"}]}', origin);
+  assert.equal(result.name, 'Small hut');
+  assert.deepEqual(result.blocks[0], { x: 11, y: 64, z: -3, block: 'oak_planks' });
+});
+
+test('accepts fenced JSON from a provider', () => {
+  const result = parseAIBlueprint('Here is the plan:\n```json\n{"blocks":[{"dx":0,"dy":0,"dz":0,"block":"stone"}]}\n```', origin);
+  assert.equal(result.blocks.length, 1);
+});
+
+test('rejects out-of-range offsets and unapproved blocks', () => {
+  assert.throws(() => parseAIBlueprint('{"blocks":[{"dx":6,"dy":0,"dz":0,"block":"stone"}]}', origin), /invalid offset/);
+  assert.throws(() => parseAIBlueprint('{"blocks":[{"dx":0,"dy":0,"dz":0,"block":"tnt"}]}', origin), /allowlist/);
+});
+
+test('rejects duplicate coordinates, malformed JSON and oversized blueprints', () => {
+  assert.throws(() => parseAIBlueprint('{"blocks":[{"dx":0,"dy":0,"dz":0,"block":"stone"},{"dx":0,"dy":0,"dz":0,"block":"glass"}]}', origin), /duplicate/);
+  assert.throws(() => parseAIBlueprint('not json', origin));
+  const blocks = Array.from({ length: 65 }, (_, i) => ({ dx: i % 6, dy: Math.floor(i / 36), dz: Math.floor(i / 6) % 6, block: 'stone' }));
+  assert.throws(() => parseAIBlueprint(JSON.stringify({ blocks }), origin), /1-64/);
+});
+
+test('rejects invalid origins', () => {
+  assert.throws(() => parseAIBlueprint('{"blocks":[{"dx":0,"dy":0,"dz":0,"block":"stone"}]}', { x: 1.2, y: 64, z: 0 }), /origin/);
+});
