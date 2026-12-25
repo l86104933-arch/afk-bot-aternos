@@ -135,7 +135,7 @@ test('mining mission planner warns about low health, hunger and empty scans', ()
 test('mining mission planner rejects invalid scan radii and positions', () => {
   const base = { material: 'stone', sourceBlocks: ['stone'], origin: { x: 0, y: 64, z: 0 }, health: 20, food: 20, targets: [] };
   assert.throws(() => createMiningMissionPlan({ ...base, radius: 25 }), /Radius/);
-  assert.throws(() => createMiningMissionPlan({ ...base, radius: 24, origin: { x: 0.5, y: 64, z: 0 } }), /finite origin/);
+  assert.throws(() => createMiningMissionPlan({ ...base, radius: 24, origin: { x: Number.NaN, y: 64, z: 0 } }), /finite origin/);
 });
 
 test('mining planner prioritizes clear targets and marks hostile and hazard risks',()=>{const m=createMiningMissionPlan({material:'stone',sourceBlocks:['stone'],origin:{x:0,y:64,z:0},radius:24,health:20,food:20,threats:[{name:'zombie',position:{x:9,y:64,z:0},distance:9}],hazards:['2,64,0'],targets:[{block:'stone',position:{x:2,y:64,z:0},distance:2},{block:'stone',position:{x:12,y:64,z:0},distance:12},{block:'stone',position:{x:20,y:64,z:0},distance:20}]});assert.equal(m.suggestedFirstTarget.position.x,20);assert.equal(m.targets.find(t=>t.position.x===2).risk,'blocked_hazard');assert.equal(m.targets.find(t=>t.position.x===12).risk,'near_hostile');assert.equal(m.safety.readyForManualReview,false);assert.equal(m.execution.enabled,false);});
