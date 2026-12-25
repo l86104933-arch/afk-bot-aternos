@@ -27,8 +27,10 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 
 - Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
 
-## Persistent memory (v4.9.0)
+## Persistent memory and strategy learning (v5.0.0)
 - AI chat history is stored per Minecraft username in `KNOWLEDGE_DIR/player-memory.json` (maximum 100 players and 12 messages per player). Set `PLAYER_MEMORY_PERSIST=false` to disable disk persistence; `!ai reset` deletes that player's saved chat history. Password/login-like questions are not saved.
+- Strategy outcomes can be recorded through `POST /api/admin/strategies` with `{ "name": "...", "outcome": "success|failure", "notes": "..." }`. The last 100 observations are atomically stored in `KNOWLEDGE_DIR/strategies.json`; matching outcomes are supplied to the autonomous agent as evidence, not guarantees or model retraining. Read them through `GET /api/admin/strategies`.
+- Read recent world snapshots through `GET /api/admin/world-memory` (admin token required).
 - The bot records bounded world snapshots in `KNOWLEDGE_DIR/world-memory.json` when it moves to a meaningfully different area. Snapshots include dimension, approximate coordinates, health/food, nearby mobs and inventory summary (maximum 200 snapshots). This is operational game-state memory, not a full map or automatic block-level world scan.
 - Persistent memory files can contain player chat and game coordinates. Restrict access to the Railway Volume and do not expose the data directory publicly.
 
