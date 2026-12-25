@@ -73,6 +73,35 @@ function record(level,message,meta={}) {
 function every(fn,ms) { const id=setInterval(()=>{try{if(state.connected) fn();}catch(e){record('ERROR','Interval failed: '+e.message);}},ms); state.intervals.add(id); return id; }
 const knowledgeFile=path.join(cfg.knowledgeDir,'knowledge.json');
 const aiUsageFile=path.join(cfg.knowledgeDir,'ai-usage.json');
+const agentRunsFile=path.join(cfg.knowledgeDir,'agent-runs.json');
+let agentSaveChain=Promise.resolve();
+async function saveAgentRuns(){
+  const snapshot=state.agentRuns.slice(-30).map(t=>({...t,events:(t.events||[]).slice(-80)}));
+  agentSaveChain=agentSaveChain.catch(()=>{}).then(async()=>{
+    await fs.promises.mkdir(cfg.knowledgeDir,{recursive:true});
+    const temp=agentRunsFile+'.tmp';
+    await fs.promises.writeFile(temp,JSON.stringify(snapshot,null,2),'utf8');
+    await fs.promises.rename(temp,agentRunsFile);
+  });
+  try{await agentSaveChain;}catch(e){record('WARN','Agent history could not be persisted: '+e.message);}
+}
+async function loadAgentRuns(){
+  try{
+    const raw=await fs.promises.readFile(agentRunsFile,'utf8');
+    const saved=JSON.parse(raw);
+    if(Array.isArray(saved)) state.agentRuns=saved.filter(t=>t&&typeof t.id==='string').slice(-30);
+    for(const task of state.agentRuns){
+      if(task.status==='running'||task.status==='queued'){
+        task.status='interrupted';task.error='Process restarted before this task finished.';
+        task.updatedAt=new Date().toISOString();
+        task.events=Array.isArray(task.events)?task.events:[];
+        task.events.push({time:task.updatedAt,type:'interrupted',detail:task.error});
+      }
+    }
+  }catch(e){if(e.code!=='ENOENT')record('WARN','Agent history load failed: '+e.message);}
+  record('INFO','Agent history loaded: '+state.agentRuns.length+' tasks');
+  await saveAgentRuns();
+}
 async function loadKnowledge(){try{const raw=await fs.promises.readFile(knowledgeFile,'utf8');const parsed=JSON.parse(raw);state.knowledge=Array.isArray(parsed)?parsed.slice(-500):[];}catch(e){if(e.code!=='ENOENT')record('WARN','Knowledge load failed: '+e.message);}state.knowledgeLoaded=true;record('INFO','Knowledge base loaded: '+state.knowledge.length+' entries');}
 async function saveKnowledge(){await fs.promises.mkdir(cfg.knowledgeDir,{recursive:true});const temp=knowledgeFile+'.tmp';await fs.promises.writeFile(temp,JSON.stringify(state.knowledge.slice(-500),null,2),'utf8');await fs.promises.rename(temp,knowledgeFile);}
 function relevantKnowledge(query,limit=5){const terms=String(query||'').toLowerCase().split(/[^a-z0-9]+/).filter(x=>x.length>2);return state.knowledge.map(k=>({...k,score:terms.reduce((n,t)=>n+((k.title+' '+k.content).toLowerCase().includes(t)?1:0),0)})).filter(k=>k.score>0).sort((a,b)=>b.score-a.score).slice(0,limit).map(({id,title,sourceUrl,content})=>({id,title,sourceUrl,content:content.slice(0,1800)}));}
@@ -391,6 +420,7 @@ function agentEvent(task,type,detail) {
   task.events.push({time:new Date().toISOString(),type,detail:String(detail||'').slice(0,1200)});
   if(task.events.length>80)task.events.shift();
   task.updatedAt=new Date().toISOString();
+  void saveAgentRuns();
 }
 async function runAdminBrain(request,task=null) {
   if(!hasAIProviderKey()) throw new Error('Configure the API key selected by AI_PROVIDER='+cfg.aiProvider+'.');
@@ -431,7 +461,7 @@ app.get('/health',(_req,res)=>res.json({status:state.connected?'connected':'disc
 app.get('/api/public/status',(_req,res)=>{const s=gameSnapshot();delete s.inventory;res.json(s);});
 app.use('/api/admin',adminRateLimit);
 app.get('/api/admin/status',requireAdmin,(_req,res)=>res.json({game:gameSnapshot(),recentErrors:state.errors.slice(-30),recentEvents:state.events.slice(-40),recentChat:state.chat.slice(-40)}));
-app.get('/api/admin/metrics',requireAdmin,(_req,res)=>res.json({aiUsage:currentAIUsage(),aiDailyCallLimit:cfg.aiDailyCallLimit,aiProviderDailyLimit:cfg.aiProviderDailyLimit,uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),connected:state.connected,reconnectAttempts:state.reconnectAttempts,lastSpawnAt:state.lastSpawnAt,lastDisconnect:state.lastDisconnect,lastAIProvider:state.lastAIProvider||null,configuredAIProviders:['gemini','groq','openrouter'].filter(n=>({gemini:cfg.geminiKey,groq:cfg.groqKey,openrouter:cfg.openrouterKey}[n])),aiPlayersInMemory:state.playerMemory.size,knowledgeEntries:state.knowledge.length,adminBrainBusy:state.adminBrainBusy,errorCount:state.errors.length,eventCount:state.events.length}));
+app.get('/api/admin/metrics',requireAdmin,(_req,res)=>res.json({aiUsage:currentAIUsage(),aiDailyCallLimit:cfg.aiDailyCallLimit,aiProviderDailyLimit:cfg.aiProviderDailyLimit,uptimeSeconds:Math.floor((Date.now()-state.startedAt)/1000),connected:state.connected,reconnectAttempts:state.reconnectAttempts,lastSpawnAt:state.lastSpawnAt,lastDisconnect:state.lastDisconnect,lastAIProvider:state.lastAIProvider||null,configuredAIProviders:['gemini','groq','openrouter'].filter(n=>({gemini:cfg.geminiKey,groq:cfg.groqKey,openrouter:cfg.openrouterKey}[n])),aiPlayersInMemory:state.playerMemory.size,knowledgeEntries:state.knowledge.length,adminBrainBusy:state.adminBrainBusy,errorCount:state.errors.length,eventCount:state.events.length,agentRuns:state.agentRuns.length,activeAgentTasks:state.agentRuns.filter(t=>t.status==='running'||t.status==='queued').length}));
 app.get('/api/admin/knowledge',requireAdmin,(_req,res)=>res.json({count:state.knowledge.length,items:state.knowledge.map(({id,title,sourceUrl,createdAt})=>({id,title,sourceUrl,createdAt}))}));
 app.post('/api/admin/knowledge',requireAdmin,async(req,res)=>{
   try{const title=String(req.body&&req.body.title||'').trim().slice(0,160),content=String(req.body&&req.body.content||'').trim().slice(0,12000),sourceUrl=String(req.body&&req.body.sourceUrl||'').trim().slice(0,500);
@@ -474,12 +504,13 @@ app.post('/api/admin/agent',requireAdmin,(req,res)=>{
   if(state.adminBrainBusy)return res.status(429).json({error:'Another agent task is running.'});
   const task={id:crypto.randomUUID(),prompt,status:'queued',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),plan:null,answer:null,error:null,events:[]};
   state.agentRuns.push(task);if(state.agentRuns.length>30)state.agentRuns.shift();
+  void saveAgentRuns();
   res.status(202).json({ok:true,taskId:task.id,status:task.status,poll:'/api/admin/agent/'+task.id});
   void (async()=>{
     state.adminBrainBusy=true;task.status='running';agentEvent(task,'started','Autonomous agent started.');
-    try{task.answer=await runAdminBrain(prompt,task);task.status='completed';agentEvent(task,'verified_report','Final report ready. Check tool results and verification notes before relying on it.');}
+    try{task.answer=await runAdminBrain(prompt,task);task.status='completed';agentEvent(task,'report_ready','Final report ready. Check tool results and verification notes before relying on it.');}
     catch(e){task.status='failed';task.error=e.message;agentEvent(task,'error',e.message);record('ERROR','Admin agent failed: '+e.message);}
-    finally{state.adminBrainBusy=false;task.updatedAt=new Date().toISOString();}
+    finally{state.adminBrainBusy=false;task.updatedAt=new Date().toISOString();await saveAgentRuns();}
   })();
 });
 app.get('/api/admin/agent',requireAdmin,(_req,res)=>res.json({runs:state.agentRuns.map(({id,prompt,status,createdAt,updatedAt,plan,answer,error,events})=>({id,prompt,status,createdAt,updatedAt,plan,answer,error,events}))}));
@@ -525,4 +556,4 @@ process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
 record('INFO','AYUSH SMP AI Bot v4.5.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
-void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage)]).finally(()=>createBot());
+void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns()]).finally(()=>createBot());
