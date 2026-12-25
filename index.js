@@ -771,8 +771,8 @@ app.post('/api/admin/resources/mission-check',requireAdmin,(req,res)=>{
     const {checkMiningTargetSafety}=require('./lib/mining-safety');
     const body=req.body||{},material=String(body.material||'').toLowerCase(),sourceBlocks=getSourceBlocks(material);
     if(!sourceBlocks.length)return res.status(400).json({error:'Unsupported material.'});
-    const coords=['x','y','z'].map(k=>Number(body[k]));
-    if(!coords.every(Number.isInteger))return res.status(400).json({error:'Target x, y and z must be integers.'});
+    const coords=['x','y','z'].map(k=>body[k]===undefined||body[k]===null||String(body[k]).trim()===''?NaN:Number(body[k]));
+    if(!coords.every(Number.isInteger))return res.status(400).json({error:'Target x, y and z must all be provided as integers.'});
     const target={x:coords[0],y:coords[1],z:coords[2]},origin=bot.entity.position;
     const distance=origin.distanceTo(target);
     if(distance>24)return res.status(400).json({error:'Target is outside the 24-block safety-check radius.'});
@@ -781,7 +781,7 @@ app.post('/api/admin/resources/mission-check',requireAdmin,(req,res)=>{
     const hazards=[];const adjacent=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
     for(const [dx,dy,dz] of adjacent){const b=bot.blockAt(new (origin.constructor)(target.x+dx,target.y+dy,target.z+dz));if(b&&['lava','fire','soul_fire','cactus','magma_block'].includes(b.name))hazards.push(b.name);}
     const result=checkMiningTargetSafety({target,blockName:block&&block.name,sourceBlocks,origin:{x:origin.x,y:origin.y,z:origin.z},health:Number(bot.health),food:Number(bot.food),threats,hazards,dimension:bot.game.dimension||'unknown',expectedDimension:body.dimension});
-    res.json({ok:true,check:result,executionEnabled:false,note:'Live safety check only. It does not move, dig, mine or collect items. Recheck immediately before any manual action.'});
+    res.json({ok:true,targetBlockLoaded:Boolean(block),check:result,executionEnabled:false,note:block?'Live safety check only. It does not move, dig, mine or collect items. Recheck immediately before any manual action.':'Target chunk/block is not currently loaded; the safety check correctly rejects it as an invalid resource target.'});
   }catch(e){res.status(400).json({error:e.message});}
 });
 app.post('/api/admin/resources/mission-plan',requireAdmin,(req,res)=>{
@@ -987,5 +987,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v6.0.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v6.7.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
 void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns(),loadPlayerMemory(),loadWorldMemory(),loadStrategies(),loadBuildProposals()]).finally(()=>createBot());
