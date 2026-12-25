@@ -61,7 +61,7 @@ const state = {
   connected:false, startedAt:Date.now(), lastSpawnAt:null, lastDisconnect:null,
   reconnectAttempts:0, errors:[], events:[], chat:[], bot:null, mcData:null,
   move:null, intervals:new Set(), shuttingDown:false, reconnectTimer:null,
-  aiCooldowns:new Map(), aiBusy:new Set(), playerMemory:new Map(), adminRateLimits:new Map(), adminBrainBusy:false, agentRuns:[], lastChatMessage:null, discordLastAt:0, serverLogs:[], knowledge:[], knowledgeLoaded:false, aiUsage:{day:new Date().toISOString().slice(0,10),total:0,providers:{},failures:0}
+  aiCooldowns:new Map(), aiBusy:new Set(), playerMemory:new Map(), worldMemory:[], adminRateLimits:new Map(), adminBrainBusy:false, agentRuns:[], lastChatMessage:null, discordLastAt:0, serverLogs:[], knowledge:[], knowledgeLoaded:false, aiUsage:{day:new Date().toISOString().slice(0,10),total:0,providers:{},failures:0}
 };
 const HOSTILE_MOBS = new Set(['zombie','husk','drowned','skeleton','stray','spider','cave_spider','creeper','witch','pillager','vindicator','evoker','ravager','phantom','slime','magma_cube','blaze','ghast','hoglin','piglin_brute','zoglin','warden','silverfish','endermite']);
 function hasAIProviderKey() {
@@ -386,7 +386,7 @@ async function askPlayerAI(username,question) {
     ];
     const answer=await callModel(messages,[]);
     const reply=String(answer&&answer.content||'AI response unavailable.').replace(/[\\r\\n§]/g,' ').trim().slice(0,180);
-    const safeToRemember=!/\\/login\\b|\\/register\\b|password|passcode|api[_ -]?key|token\\s*[:=]|bearer\\s+/i.test(question);
+    const safeToRemember=!/\/login\b|\/register\b|password|passcode|api[_ -]?key|token\s*[:=]|bearer\s+/i.test(question);
     if(safeToRemember){
       history.push({role:'user',content:prompt.slice(0,700)},{role:'assistant',content:reply});
       state.playerMemory.set(username,history.slice(-12));
