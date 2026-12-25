@@ -89,3 +89,16 @@ test('resource planner rejects malformed requirements', () => {
   assert.throws(() => createResourcePlan([{ name: 'stone', needed: -1 }], []), /non-negative/);
   assert.throws(() => createResourcePlan({}, []), /arrays/);
 });
+
+const { getSourceBlocks } = require('./lib/resource-plan');
+
+test('resource scout maps supported materials to safe source block names', () => {
+  assert.deepEqual(getSourceBlocks('oak_planks'), ['oak_log', 'oak_wood']);
+  assert.deepEqual(getSourceBlocks('glass'), ['sand', 'red_sand']);
+  assert.deepEqual(getSourceBlocks('BRICKS'), ['clay']);
+});
+
+test('resource scout rejects unsupported materials with no source list', () => {
+  assert.deepEqual(getSourceBlocks('diamond_sword'), []);
+  assert.deepEqual(getSourceBlocks(''), []);
+});
