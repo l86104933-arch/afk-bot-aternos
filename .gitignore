@@ -5,3 +5,6 @@ node_modules/
 settings.json
 launcher_accounts.json
 *.log
+
+# Runtime knowledge, AI usage counters, and agent/player memory
+data/
