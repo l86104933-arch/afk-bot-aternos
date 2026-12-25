@@ -1,8 +1,8 @@
 {
   "name": "minecraft-afk-bot",
-  "version": "5.5.0",
+  "version": "5.6.0",
   "private": true,
-  "description": "Mineflayer survival bot with free-tier AI, persistent memory, strategy learning, exploration, control center and build manager dashboard with proposal history.",
+  "description": "Mineflayer survival bot with free-tier AI, persistent memory, strategy learning, exploration, control center and build manager with safe watchtower blueprint planning.",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
