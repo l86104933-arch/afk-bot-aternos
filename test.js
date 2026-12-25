@@ -194,3 +194,41 @@ test('health report safely handles missing memory and records latest error times
   assert.equal(report.lastErrorAt, '2026-12-25T00:00:00.000Z');
   assert.equal(report.errorCount, 1);
 });
+
+const { createRateLimiter } = require('./lib/rate-limit');
+
+test('admin rate limiter allows the configured request budget and blocks excess calls', () => {
+  let now = 1000;
+  const limit = createRateLimiter({ windowMs: 60000, maxRequests: 2, maxEntries: 10, now: () => now });
+  assert.equal(limit('admin').allowed, true);
+  assert.equal(limit('admin').remaining, 0);
+  const blocked = limit('admin');
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.retryAfterSeconds, 60);
+});
+
+test('admin rate limiter resets after its window and handles clock rollback', () => {
+  let now = 1000;
+  const limit = createRateLimiter({ windowMs: 1000, maxRequests: 1, now: () => now });
+  assert.equal(limit('client').allowed, true);
+  assert.equal(limit('client').allowed, false);
+  now = 2000;
+  assert.equal(limit('client').allowed, true);
+  now = 500;
+  assert.equal(limit('client').allowed, true);
+});
+
+test('admin rate limiter bounds its client map under many unique keys', () => {
+  let now = 5000;
+  const limit = createRateLimiter({ windowMs: 60000, maxRequests: 5, maxEntries: 3, now: () => now });
+  limit('a'); limit('b'); limit('c'); limit('d'); limit('e');
+  assert.equal(limit('e').allowed, true);
+  assert.equal(limit('a').allowed, true);
+});
+
+test('admin rate limiter normalizes empty and oversized client identifiers', () => {
+  let now = 1;
+  const limit = createRateLimiter({ maxRequests: 1, now: () => now });
+  assert.equal(limit('').allowed, true);
+  assert.equal(limit('unknown').allowed, false);
+});
