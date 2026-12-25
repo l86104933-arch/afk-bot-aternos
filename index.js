@@ -572,6 +572,16 @@ async function loadBuildProposals(){
   record('INFO','Build proposal history loaded: '+state.buildProposals.length+' records');
   await saveBuildProposals();
 }
+function buildVisualization(blocks){
+  if(!Array.isArray(blocks)||!blocks.length||blocks.length>16)throw new Error('Visualization supports proposals containing 1-16 blocks.');
+  const xs=blocks.map(b=>b.x),ys=[...new Set(blocks.map(b=>b.y))].sort((a,b)=>a-b),zs=blocks.map(b=>b.z);
+  const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
+  const symbols='123456789ABCDEFG';
+  const materials=[...new Set(blocks.map(b=>b.block))].sort();
+  const legend=Object.fromEntries(materials.map((name,i)=>[symbols[i],name]));
+  const layers=ys.map(y=>({y,rows:Array.from({length:maxZ-minZ+1},(_,ri)=>{const z=maxZ-ri;return {z,cells:Array.from({length:maxX-minX+1},(_,xi)=>{const b=blocks.find(v=>v.x===minX+xi&&v.y===y&&v.z===z);return b?symbols[materials.indexOf(b.block)]:'.';}).join('')}})}));
+  return {view:'top-down per Y layer',bounds:{minX,maxX,minZ,maxZ,minY:ys[0],maxY:ys[ys.length-1]},layers,legend,legendNote:'. = empty space; symbols identify block material'};
+}
 function buildMaterialSummary(blocks,bot){
   const required={};for(const b of blocks)required[b.block]=(required[b.block]||0)+1;
   const inventory=bot.inventory.items();
@@ -704,6 +714,12 @@ app.post('/api/admin/build/staged-preview',requireAdmin,async(req,res)=>{
     record('INFO','Staged build plan created: '+groupId+' ('+stageCount+' stages)');
     res.status(201).json({ok:true,stageGroup:groupId,stageCount,approvalRequired:true,stages:created.map(p=>({id:p.id,stage:p.stage,stageCount:p.stageCount,dependsOn:p.dependsOn,status:p.status,summary:buildMaterialSummary(p.blocks,bot)})),note:'Approve stages individually in order. Each stage remains pending until separately approved.'});
   }catch(e){res.status(400).json({error:e.message});}
+});
+app.get('/api/admin/build/proposals/:id/visualization',requireAdmin,(req,res)=>{
+  const proposal=state.buildProposals.find(p=>p.id===req.params.id);
+  if(!proposal)return res.status(404).json({error:'Build proposal not found.'});
+  try{res.json({id:proposal.id,name:proposal.name,status:proposal.status,placed:proposal.placed||0,total:proposal.blocks.length,visualization:buildVisualization(proposal.blocks)});}
+  catch(e){res.status(400).json({error:e.message});}
 });
 app.get('/api/admin/build/proposals',requireAdmin,(_req,res)=>res.json({proposals:state.buildProposals.slice(-50),count:state.buildProposals.length}));
 app.post('/api/admin/build/proposals',requireAdmin,async(req,res)=>{
@@ -841,5 +857,5 @@ process.on('SIGTERM',()=>shutdown('SIGTERM'));
 process.on('SIGINT',()=>shutdown('SIGINT'));
 process.on('uncaughtException',err=>{record('FATAL','Uncaught exception: '+err.message);void discord('⚠️ Fatal bot error: '+err.message);shutdown('uncaughtException');});
 process.on('unhandledRejection',reason=>{record('ERROR','Unhandled rejection: '+reasonText(reason));});
-record('INFO','AYUSH SMP AI Bot v5.7.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
+record('INFO','AYUSH SMP AI Bot v5.8.0 starting; provider='+cfg.aiProvider+'; AI='+(hasAIProviderKey()?'enabled':'disabled'));
 void Promise.all([loadKnowledge(),Promise.resolve().then(loadAIUsage),loadAgentRuns(),loadPlayerMemory(),loadWorldMemory(),loadStrategies(),loadBuildProposals()]).finally(()=>createBot());
