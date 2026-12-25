@@ -14,15 +14,15 @@ Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adap
 - Optional mob avoidance; adaptive hostile combat with target filtering, best available sword/axe selection, approach and low-health retreat.
 - Auto-eat, bed-sleep, auto-login/register, optional repeating chat and Discord connection/error alerts.
 - AI chat companion and secured admin diagnostics brain.
-- OpenAI, Gemini, DeepSeek, Claude (native Anthropic Messages API), and Kimi (Moonshot OpenAI-compatible API) provider routing. `AI_PROVIDER=auto` tries configured providers in order; this is fallback, not a fused model or shared training.
+- Zero-cost API routing only: Gemini API Free tier, Groq Free plan, and OpenRouter `openrouter/free` (or model IDs ending `:free`). `AI_PROVIDER=auto` tries configured free providers; paid OpenRouter model IDs are blocked.
 - Persistent curated knowledge base: the admin brain and `!ai` companion retrieve relevant saved notes before answering. Knowledge is stored as `data/knowledge.json`; mount a Railway Volume and set `KNOWLEDGE_DIR` to its mount path if it must survive redeploys/restarts.
 - YouTube research endpoint: admin can search public video metadata; reviewed notes/transcripts can be ingested into the knowledge base. Search does not automatically extract video transcripts or autonomously train the model.
-- Optional Brave web research endpoint returns source links/snippets; the admin brain can search web/YouTube during a question, and the model council compares independent answers from every configured AI provider.
+- Free Wikipedia search requires no API key. The admin brain can search Wikipedia and YouTube during a question; the model council assigns different expert roles to configured free models (planner, survival/combat expert, independent reviewer).
 - Live game awareness: position, health, hunger, dimension, weather, nearby entities, players and inventory.
 
 ## Railway Variables
 Set MC_HOST=ayushop.aternos.me, MC_PORT=58107, MC_VERSION=1.21.11, BOT_USERNAME and a long random ADMIN_API_TOKEN.
-Add one or more AI keys: OPENAI_API_KEY, GEMINI_API_KEY, DEEPSEEK_API_KEY. API usage may cost money separately.
+Add only free API keys you choose: GEMINI_API_KEY (Google AI Studio free tier), GROQ_API_KEY (Groq free plan), and/or OPENROUTER_API_KEY (use `OPENROUTER_MODEL=openrouter/free`; paid model IDs are rejected). Keep `AI_PROVIDER=auto` for free-provider fallback. Do not add paid API keys.
 Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for alerts. Keep all secrets only in Railway Variables.
 
 ## Important limits
@@ -34,9 +34,9 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 - Admin API responses include no-store/security headers and are rate-limited to 60 requests per IP per minute; only one admin AI request runs at a time.
 - `GET /api/admin/metrics` (Bearer `ADMIN_API_TOKEN`) reports uptime, reconnects, last spawn/disconnect, AI provider, and in-memory diagnostics counts without exposing secrets.
 - `GET /api/admin/learn/youtube?q=<search>` searches YouTube videos (requires `YOUTUBE_API_KEY`).
-- `GET /api/admin/learn/web?q=<search>` searches the web with Brave (requires `BRAVE_SEARCH_API_KEY`).
-- `POST /api/admin/council` with JSON `{ "prompt": "..." }` asks each configured AI provider independently; it can use up to five paid API calls per request.
+- `GET /api/admin/learn/web?q=<search>` uses Wikipedia's free search API; no key required.
+- `POST /api/admin/council` with JSON `{ "prompt": "..." }` asks each configured free provider with a different expert role. It makes multiple free-tier requests, so quotas still apply.
 - `POST /api/admin/knowledge` with JSON `{ "title": "...", "sourceUrl": "https://...", "content": "reviewed notes or transcript text..." }` stores reviewed learning; `GET /api/admin/knowledge` lists saved entries; `DELETE /api/admin/knowledge/:id` removes one.
-- Optional provider variables: `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `KIMI_API_KEY`, `KIMI_MODEL`, `YOUTUBE_API_KEY`, `BRAVE_SEARCH_API_KEY`, `KNOWLEDGE_DIR`. Keep API keys private. Multiple provider accounts may incur separate usage charges.
+- Optional variables: `GEMINI_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL`, `YOUTUBE_API_KEY`, `KNOWLEDGE_DIR`. Free tiers have request/token limits and can change; verify active limits in each provider dashboard.
 - YouTube captions are not freely downloadable for every public video through the Data API; caption download is restricted by authorization/access rules. Add only content you have permission to use.
 - Rotate credentials ever exposed in old Git history.
