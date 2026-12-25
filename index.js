@@ -547,6 +547,60 @@ async function runAdminBrain(request,task=null) {
   }
   return 'I stopped after the safe tool-call limit. Please narrow the task.';
 }
+function validateBuildBlocks(blocks,bot){
+  if(!Array.isArray(blocks)||blocks.length<1||blocks.length>16)throw new Error('A build must contain 1-16 blocks.');
+  if(!bot||!bot.entity)throw new Error('Minecraft bot is not ready.');
+  const allowed=new Set(['cobblestone','stone','stone_bricks','mossy_stone_bricks','oak_planks','spruce_planks','birch_planks','glass','bricks','deepslate_bricks','polished_andesite']);
+  const origin=bot.entity.position;
+  const seen=new Set();
+  const normalized=blocks.map((item)=>{
+    const x=Number(item&&item.x),y=Number(item&&item.y),z=Number(item&&item.z),block=String(item&&item.block||'').toLowerCase();
+    if(!Number.isInteger(x)||!Number.isInteger(y)||!Number.isInteger(z)||!allowed.has(block))throw new Error('Each block needs integer x/y/z and an approved simple block type.');
+    if(Math.abs(x-origin.x)>8||Math.abs(y-origin.y)>6||Math.abs(z-origin.z)>8)throw new Error('Every target must be within 8 horizontal and 6 vertical blocks of the bot.');
+    const key=x+','+y+','+z;if(seen.has(key))throw new Error('Duplicate target coordinate: '+key);seen.add(key);
+    if(!state.mcData||!state.mcData.blocksByName[block])throw new Error('Block is unavailable in this Minecraft version: '+block);
+    return {x,y,z,block};
+  });
+  return normalized.sort((a,b)=>a.y-b.y);
+}
+async function executeApprovedBuild(proposal){
+  const bot=state.bot;if(!bot||!state.connected||!bot.entity)throw new Error('Bot disconnected before build approval.');
+  if(proposal.dimension!==bot.game.dimension)throw new Error('World dimension changed; create a new proposal.');
+  const blocks=validateBuildBlocks(proposal.blocks,bot);
+  const required={};for(const b of blocks)required[b.block]=(required[b.block]||0)+1;
+  for(const [name,count] of Object.entries(required)){
+    const have=bot.inventory.items().filter(i=>i.name===name).reduce((n,i)=>n+i.count,0);
+    if(have<count)throw new Error('Not enough '+name+': need '+count+', have '+have+'.');
+  }
+  const planned=new Set(blocks.map(b=>b.x+','+b.y+','+b.z));
+  for(const b of blocks){
+    const target=bot.blockAt(new (bot.entity.position.constructor)(b.x,b.y,b.z));
+    if(!target||target.name!=='air')throw new Error('Target is not air at '+b.x+','+b.y+','+b.z+'. No blocks placed.');
+    const belowKey=b.x+','+(b.y-1)+','+b.z;
+    const below=bot.blockAt(new (bot.entity.position.constructor)(b.x,b.y-1,b.z));
+    if((!below||below.boundingBox!=='block')&&!planned.has(belowKey))throw new Error('Missing solid support below '+b.x+','+b.y+','+b.z+'.');
+  }
+  proposal.status='executing';proposal.updatedAt=new Date().toISOString();
+  let placed=0;
+  for(const b of blocks){
+    if(!state.connected||state.bot!==bot)throw new Error('Bot disconnected; build stopped.');
+    const pos=new (bot.entity.position.constructor)(b.x,b.y,b.z);
+    const target=bot.blockAt(pos);
+    if(!target||target.name!=='air')throw new Error('Target changed during build at '+b.x+','+b.y+','+b.z+'.');
+    const ref=bot.blockAt(new (bot.entity.position.constructor)(b.x,b.y-1,b.z));
+    if(!ref||ref.boundingBox!=='block')throw new Error('Support block missing at '+b.x+','+(b.y-1)+','+b.z+'.');
+    const item=bot.inventory.items().find(i=>i.name===b.block);
+    if(!item)throw new Error('Required inventory item disappeared: '+b.block);
+    await bot.equip(item,'hand');
+    const face=new (bot.entity.position.constructor)(0,1,0);
+    await bot.placeBlock(ref,face);
+    placed++;
+    proposal.placed=placed;proposal.updatedAt=new Date().toISOString();
+    await new Promise(resolve=>setTimeout(resolve,350));
+  }
+  proposal.status='completed';proposal.placed=placed;proposal.updatedAt=new Date().toISOString();
+  return {ok:true,placed,total:blocks.length,status:proposal.status};
+}
 function requireAdmin(req,res,next) {
   const expected=cfg.adminToken,supplied=(req.get('authorization')||'').replace(/^Bearer\s+/i,'');
   const a=Buffer.from(supplied),b=Buffer.from(expected);
@@ -571,6 +625,33 @@ app.get('/api/admin/explore/nearby',requireAdmin,(req,res)=>{
   if(!groups[target])return res.status(400).json({error:'target must be ores, ancient_debris, or village_blocks'});
   const positions=bot.findBlocks({matching:b=>groups[target].includes(b.name),maxDistance:24,count:20});
   res.json({target,radius:24,count:positions.length,blocks:positions.map(p=>{const b=bot.blockAt(p);return {name:b&&b.name,position:{x:p.x,y:p.y,z:p.z},distance:+bot.entity.position.distanceTo(p).toFixed(1)};})});
+});
+app.get('/api/admin/build/proposals',requireAdmin,(_req,res)=>res.json({proposals:state.buildProposals.slice(-20)}));
+app.post('/api/admin/build/proposals',requireAdmin,(req,res)=>{
+  try{
+    const bot=state.bot;if(!bot||!state.connected||!bot.entity)return res.status(503).json({error:'Minecraft bot is not connected.'});
+    const name=String(req.body&&req.body.name||'Manual blueprint').trim().slice(0,80)||'Manual blueprint';
+    const blocks=validateBuildBlocks(req.body&&req.body.blocks,bot);
+    const proposal={id:crypto.randomUUID(),name,dimension:bot.game.dimension,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'pending_approval',placed:0,blocks};
+    state.buildProposals.push(proposal);if(state.buildProposals.length>20)state.buildProposals.shift();
+    record('INFO','Build proposal created; awaiting explicit admin approval: '+proposal.id);
+    res.status(201).json({ok:true,proposal,approvalRequired:true});
+  }catch(e){res.status(400).json({error:e.message});}
+});
+app.post('/api/admin/build/proposals/:id/approve',requireAdmin,async(req,res)=>{
+  const proposal=state.buildProposals.find(p=>p.id===req.params.id);
+  if(!proposal)return res.status(404).json({error:'Build proposal not found.'});
+  if(proposal.status!=='pending_approval')return res.status(409).json({error:'Proposal is not awaiting approval.',status:proposal.status});
+  proposal.status='approved';proposal.approvedAt=new Date().toISOString();
+  try{
+    const result=await executeApprovedBuild(proposal);
+    record('INFO','Approved build completed: '+proposal.id+' ('+result.placed+' blocks)');
+    res.json({ok:true,proposal,result});
+  }catch(e){
+    proposal.status=proposal.placed>0?'partial_failure':'failed';proposal.error=e.message;proposal.updatedAt=new Date().toISOString();
+    record('WARN','Approved build stopped: '+proposal.id+' after '+proposal.placed+' blocks: '+e.message);
+    res.status(409).json({ok:false,proposal,error:e.message});
+  }
 });
 app.get('/api/admin/world-memory',requireAdmin,(_req,res)=>res.json({count:state.worldMemory.length,snapshots:state.worldMemory.slice(-100)}));
 app.get('/api/admin/strategies',requireAdmin,(_req,res)=>res.json({count:state.strategies.length,items:state.strategies.slice(-100)}));
