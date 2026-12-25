@@ -27,6 +27,12 @@ Optional: MC_AUTH_PASSWORD for server login/register; DISCORD_WEBHOOK_URL for al
 
 - Autonomous agent task history is now atomically persisted in `KNOWLEDGE_DIR/agent-runs.json` (last 30 runs, up to 80 events each). On restart, unfinished tasks are marked `interrupted` instead of appearing to continue. A persistent Railway Volume is required to retain this history across redeploys.
 
+## Serialized build execution (v6.1.0)
+
+- Only one approved build proposal can execute at a time. Concurrent approval requests receive HTTP 409 with the active proposal ID; this prevents overlapping equip/place actions from competing for the bot.
+- The lock is released on success, placement failure, persistence failure or thrown errors. It is process-local, so it protects one running bot instance; do not run multiple bot replicas against the same Minecraft account.
+- `GET /api/admin/metrics` now reports `buildExecutionBusy` and `activeBuildId` for the dashboard/monitoring layer.
+
 ## AI Structure Designer (v6.0.0)
 
 - The protected dashboard includes an AI Structure Designer. Describe a compact build and a configured free-tier provider returns a bounded JSON blueprint (maximum 64 blocks) plus a live smart-plan report for materials, occupied targets and support.
