@@ -72,5 +72,6 @@ async function approveBuild(){let id=$('proposalId').value.trim();if(!id)return 
 async function resourceStatus(){try{$('resourceOutput').textContent=pretty(await api('/api/admin/resources/status'))}catch(e){$('resourceOutput').textContent=e.message}}
 async function resourceMission(){try{$('resourceOutput').textContent=pretty(await api('/api/admin/resources/mission-plan',{method:'POST',body:JSON.stringify({material:$('resourceMaterial').value,radius:24})}))}catch(e){$('resourceOutput').textContent=e.message}}
 async function resourceTargets(){try{$('resourceOutput').textContent=pretty(await api('/api/admin/resources/targets?material='+encodeURIComponent($('resourceMaterial').value)))}catch(e){$('resourceOutput').textContent=e.message}}
-setInterval(()=>{if(adminToken&&document.visibilityState==='visible'){refreshAll();if($('page-activity').classList.contains('active'))loadActivity()}},5000);\nconst prior=sessionStorage.getItem('ag_admin_token');if(prior){$('token').value=prior;connect()}
+setInterval(()=>{if(adminToken&&document.visibilityState==='visible'){refreshAll();if($('page-activity').classList.contains('active'))loadActivity()}},5000);
+const prior=sessionStorage.getItem('ag_admin_token');if(prior){$('token').value=prior;connect()}
 </script></body></html>
