@@ -695,6 +695,7 @@ app.get('/health',(_req,res)=>res.json({status:state.connected?'connected':'disc
 app.get('/api/public/status',(_req,res)=>{const s=gameSnapshot();delete s.inventory;res.json(s);});
 app.use('/api/admin',adminRateLimit);
 app.get('/api/admin/status',requireAdmin,(_req,res)=>res.json({game:gameSnapshot(),recentErrors:state.errors.slice(-30),recentEvents:state.events.slice(-40),recentChat:state.chat.slice(-40)}));
+app.get('/api/admin/activity',requireAdmin,(_req,res)=>res.json({timestamp:new Date().toISOString(),game:gameSnapshot(),events:state.events.slice(-120).reverse(),chat:state.chat.slice(-60).reverse(),logs:state.serverLogs.slice(-80).reverse(),errors:state.errors.slice(-40).reverse(),tasks:state.agentRuns.slice(-20).reverse().map(t=>({id:t.id,prompt:t.prompt,status:t.status,updatedAt:t.updatedAt,events:(t.events||[]).slice(-30).reverse()}))}));
 app.get('/api/admin/diagnostics',requireAdmin,(_req,res)=>{
   const report=createHealthReport({startedAt:state.startedAt,connected:state.connected,bot:state.bot&&{entity:state.bot.entity,health:state.bot.health,food:state.bot.food,dimension:state.bot.game&&state.bot.game.dimension},shuttingDown:state.shuttingDown,errors:state.errors,memoryUsage:process.memoryUsage()});
   res.json({...report,runtime:{node:process.version,platform:process.platform,arch:process.arch},reconnectAttempts:state.reconnectAttempts,lastDisconnect:state.lastDisconnect,activeBuild:buildLock.isBusy(),activeAgentTasks:state.agentRuns.filter(t=>t.status==='running'||t.status==='queued').length,aiBusy:state.adminBrainBusy});
