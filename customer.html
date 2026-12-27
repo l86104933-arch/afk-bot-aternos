@@ -88,6 +88,19 @@ button,.btn,a.btn{min-height:42px}
  .wrap{min-height:100dvh;padding-bottom:calc(104px + env(safe-area-inset-bottom))}
  .ag-mobile-nav{bottom:max(8px,env(safe-area-inset-bottom));}
 }
+
+/* AG mobile account actions: keep sign-out fully visible on narrow phones */
+@media(max-width:600px){
+ .ag-account-head{display:grid!important;grid-template-columns:minmax(0,1fr);align-items:stretch!important;gap:10px!important;width:100%;min-width:0}
+ .ag-account-head>div:first-child{width:100%;min-width:0}
+ .ag-account-head .ag-logout-btn{display:flex;align-items:center;justify-content:center;width:100%;min-width:0;max-width:none;min-height:48px;padding:12px 16px;border-radius:12px;white-space:normal;line-height:1.25}
+ .ag-account-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px!important;width:100%;min-width:0}
+ .ag-account-actions>.btn{display:flex;align-items:center;justify-content:center;width:100%;min-width:0;max-width:none;min-height:48px;padding:10px 8px;white-space:normal;overflow-wrap:anywhere}
+}
+@media(max-width:360px){
+ .ag-account-actions{grid-template-columns:minmax(0,1fr)}
+}
+
 </style>
 </head>
 <body><div class="wrap">
@@ -103,7 +116,7 @@ button,.btn,a.btn{min-height:42px}
 <div class="notice">Email and password are used for login. Email verification is not configured in this first release, so use an address you can access and keep your password private.</div>
 </section>
 <section id="appView" class="hidden">
-<div class="sectionHead"><div><div class="eyebrow">CUSTOMER DASHBOARD</div><h2 style="margin:5px 0 0">Hello, <span id="customerName">Player</span></h2><div id="customerEmail" class="hint"></div></div><button class="btn" onclick="logout()">Sign out</button></div>
+<div class="sectionHead ag-account-head"><div><div class="eyebrow">CUSTOMER DASHBOARD</div><h2 style="margin:5px 0 0">Hello, <span id="customerName">Player</span></h2><div id="customerEmail" class="hint"></div></div><button class="btn danger ag-logout-btn" onclick="logout()">Sign out</button></div>
 <div class="mainGrid">
 <section class="card" id="newRequestPanel"><div class="eyebrow">NEW HOSTING REQUEST</div><h2 style="margin-top:7px">Add your Minecraft server</h2><p class="hint">Enter the public Java server address. Your bot will be started only after payment is manually verified by admin.</p>
 <div class="field"><label>SERVER DISPLAY NAME</label><input id="serverName" maxlength="50" placeholder="My Survival SMP"></div>
