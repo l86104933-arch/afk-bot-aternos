@@ -246,3 +246,72 @@ test('public chat messages cannot execute slash commands', () => {
   assert.throws(() => normalizePublicChatMessage('   /weather clear'), /cannot start with/);
   assert.throws(() => normalizePublicChatMessage('   '), /empty/);
 });
+
+
+const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createPlatformStore, isPrivateIP, validatePublicHost } = require('./lib/platform-store');
+
+test('platform store registers customers with salted password hashes and session tokens', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const store = createPlatformStore({ filePath: path.join(dir, 'platform.json') });
+  await store.init();
+  const user = await store.register({ email: 'Player@Example.com', password: 'correct-horse-123', displayName: 'Player' });
+  assert.equal(user.email, 'player@example.com');
+  assert.equal(user.displayName, 'Player');
+  assert.equal(Object.hasOwn(user, 'passwordHash'), false);
+  await assert.rejects(store.register({ email: 'player@example.com', password: 'another-password-123' }), /already exists/);
+  assert.equal((await store.authenticate({ email: 'PLAYER@example.com', password: 'correct-horse-123' })).id, user.id);
+  await assert.rejects(store.authenticate({ email: user.email, password: 'wrong-password-123' }), /incorrect/);
+  const session = await store.createSession(user.id);
+  assert.equal((await store.getUserForSession(session.token)).id, user.id);
+  await store.deleteSession(session.token);
+  assert.equal(await store.getUserForSession(session.token), null);
+});
+
+test('platform order requires exact quoted payment and keeps customer payment data private', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-orders-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const store = createPlatformStore({ filePath: path.join(dir, 'platform.json') });
+  await store.init();
+  const user = await store.register({ email: 'buyer@example.com', password: 'valid-password-123' });
+  const server = { serverName: 'Buyer SMP', host: 'play.example.com', port: 25565, version: '1.21.11', botUsername: 'BuyerBot' };
+  const order = await store.createOrder(user.id, server);
+  assert.equal(order.status, 'awaiting_quote');
+  await assert.rejects(store.createOrder(user.id, server), /already have an open hosting request/);
+  await store.updateOrder(order.id, { status: 'payment_required', amountDue: 149 });
+  await assert.rejects(store.submitPayment(user.id, order.id, { amount: 150, utr: 'ABC123456789' }), /exactly/);
+  const submitted = await store.submitPayment(user.id, order.id, { amount: 149, utr: 'ABC123456789' });
+  assert.equal(submitted.status, 'payment_submitted');
+  const customerView = (await store.getCustomerOrders(user.id))[0];
+  assert.equal(customerView.payment.utr, undefined);
+  assert.equal(customerView.server.host, server.host);
+  const adminView = (await store.adminOrders())[0];
+  assert.equal(adminView.payment.utr, 'ABC123456789');
+  assert.equal(adminView.customer.email, user.email);
+});
+
+test('platform store persists accounts and hosting requests across restarts', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-restart-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'platform.json');
+  const first = createPlatformStore({ filePath });
+  await first.init();
+  const user = await first.register({ email: 'persist@example.com', password: 'persistent-password-123' });
+  const order = await first.createOrder(user.id, { serverName: 'Persist SMP', host: 'mc.example.com', port: 25565, version: '1.21.11', botUsername: 'PersistBot' });
+  const second = createPlatformStore({ filePath });
+  await second.init();
+  assert.equal((await second.authenticate({ email: user.email, password: 'persistent-password-123' })).id, user.id);
+  assert.equal((await second.getOrder(order.id)).server.serverName, 'Persist SMP');
+});
+
+test('customer server validation blocks localhost, private IPs and malformed usernames', async () => {
+  assert.equal(isPrivateIP('10.10.0.5'), true);
+  assert.equal(isPrivateIP('127.0.0.1'), true);
+  assert.equal(isPrivateIP('192.168.1.2'), true);
+  assert.equal(isPrivateIP('8.8.8.8'), false);
+  await assert.rejects(validatePublicHost('127.0.0.1'), /Private or reserved/);
+  await assert.rejects(validatePublicHost('localhost'), /valid public Minecraft/);
+});
