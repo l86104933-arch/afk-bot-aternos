@@ -79,7 +79,8 @@ function applySettings(next) {
     if (typeof next[key] === 'boolean') settings[key] = next[key];
   }
   startAntiAfk();
-  report('settings_updated', 'Bot settings updated', { settings: { ...settings } });
+  send({ type: 'settings', settings: { ...settings }, at: new Date().toISOString() });
+  if (!bot && settings.autoReconnect && !stopping) scheduleReconnect('Automatic reconnect enabled');
 }
 function scheduleReconnect(reason) {
   if (stopping || retryTimer) return;
