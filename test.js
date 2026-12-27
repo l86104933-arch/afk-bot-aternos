@@ -286,10 +286,10 @@ test('platform order requires exact quoted payment and keeps customer payment da
   await assert.rejects(store.submitPayment(user.id, order.id, { amount: 150, utr: 'ABC123456789' }), /exactly/);
   const submitted = await store.submitPayment(user.id, order.id, { amount: 149, utr: 'ABC123456789' });
   assert.equal(submitted.status, 'payment_submitted');
-  const customerView = (await store.getCustomerOrders(user.id))[0];
+  const customerView = (await store.getCustomerOrders(user.id)).find(o => o.id === order.id);
   assert.equal(customerView.payment.utr, undefined);
   assert.equal(customerView.server.host, server.host);
-  const adminView = (await store.adminOrders())[0];
+  const adminView = (await store.adminOrders()).find(o => o.id === order.id);
   assert.equal(adminView.payment.utr, 'ABC123456789');
   assert.equal(adminView.customer.email, user.email);
 });
