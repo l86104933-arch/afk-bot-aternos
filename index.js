@@ -226,7 +226,7 @@ function createBot() {
     state.bot=bot;
     bot.loadPlugin(pathfinder);
     let loginDone=false;
-    const connectTimeout=setTimeout(()=>{if(!state.connected){record('WARN','No spawn received within 90 seconds');try{bot.end();}catch(_){}}},90000);
+    const connectTimeout=setTimeout(()=>{if(!state.connected){record('WARN','No spawn received within 25 seconds; retrying connection');scheduleReconnect('connect timeout');try{bot.end();}catch(_){}}},25000);
     bot.once('spawn',()=>{
       clearTimeout(connectTimeout);
       state.connected=true;state.lastSpawnAt=new Date().toISOString();state.reconnectAttempts=0;
