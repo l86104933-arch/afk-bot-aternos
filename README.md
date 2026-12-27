@@ -1,5 +1,34 @@
 # AYUSH SMP AI Minecraft Bot
 
+## Customer Hosting Platform
+
+The service now exposes three pages:
+- \`/\` — customer registration, login, server request, UPI payment instructions, UTR submission and service status.
+- \`/admin\` — private admin portal for quotes, manual UPI verification, approvals, worker start/stop and customer directory. Sign in with the existing \`ADMIN_API_TOKEN\`.
+- \`/bot-admin\` — the original AG AYUSH Gaming bot operations dashboard.
+
+### Payment and activation flow
+1. A customer creates an account and submits a public Java server hostname, port, Minecraft version and bot username.
+2. Admin reviews the request and sets the 30-day price in INR.
+3. The customer pays to \`rajpoothimanshu710@okhdfcbank\` (or the configured \`UPI_ID\`) and submits the transaction reference / UTR.
+4. Admin checks the received payment in their UPI/bank app and only then presses **Verify payment & start bot**. This is manual UPI verification; there is no bank API or automatic payment confirmation in this release.
+5. Each customer bot runs in a separate Node worker process. \`MAX_CUSTOMER_BOTS\` defaults to 2 to protect the Railway instance. Increase it only after checking available RAM/CPU.
+
+### Required Railway setup
+- Keep \`ADMIN_API_TOKEN\` set to a long random secret.
+- Add \`PLATFORM_DATA_DIR=/data\`.
+- Attach a Railway Volume mounted at **\`/data\`**. Customer accounts, password hashes, sessions and payment/order records are stored in \`/data/platform.json\`. Without a persistent volume, Railway redeploys/restarts can lose customer records.
+- Set \`UPI_ID=rajpoothimanshu710@okhdfcbank\` and choose \`MAX_CUSTOMER_BOTS\` based on service resources.
+- Optional: \`PLATFORM_SESSION_DAYS=7\` (allowed range 1–90).
+
+### Current service limitations
+- Customer workers currently support public, offline-mode **Minecraft Java** connections and provide basic AFK activity plus reconnect handling. Microsoft-authenticated online-mode and Bedrock-only connections are not enabled.
+- Customers can register with email/password, but email verification and password-reset email are not configured yet.
+- A UPI transaction reference is not proof of payment by itself; admin must verify it externally.
+- The platform cannot guarantee 24/7 uptime. The customer's Minecraft server must be online and reachable, Aternos availability/limits still apply, and Railway capacity/network conditions can affect the worker.
+- A service approval starts a 30-day term. Capacity limits can leave an approved service waiting for an available worker slot.
+
+
 Mineflayer bot for AYUSH SMP with reconnect, anti-AFK, survival automation, adaptive hostile-mob combat, multi-provider AI routing, bounded admin rate limiting, diagnostics and Discord alerts.
 
 ## Server
