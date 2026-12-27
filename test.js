@@ -280,15 +280,16 @@ test('platform order requires exact quoted payment and keeps customer payment da
   const server = { serverName: 'Buyer SMP', host: 'play.example.com', port: 25565, version: '1.21.11', botUsername: 'BuyerBot' };
   const order = await store.createOrder(user.id, server);
   assert.equal(order.status, 'awaiting_quote');
-  await assert.rejects(store.createOrder(user.id, server), /already have an open hosting request/);
+  const secondOrder = await store.createOrder(user.id, { ...server, serverName: 'Buyer SMP 2', botUsername: 'BuyerBot2' });
+  assert.equal(secondOrder.status, 'awaiting_quote');
   await store.updateOrder(order.id, { status: 'payment_required', amountDue: 149 });
   await assert.rejects(store.submitPayment(user.id, order.id, { amount: 150, utr: 'ABC123456789' }), /exactly/);
   const submitted = await store.submitPayment(user.id, order.id, { amount: 149, utr: 'ABC123456789' });
   assert.equal(submitted.status, 'payment_submitted');
-  const customerView = (await store.getCustomerOrders(user.id))[0];
+  const customerView = (await store.getCustomerOrders(user.id)).find(o => o.id === order.id);
   assert.equal(customerView.payment.utr, undefined);
   assert.equal(customerView.server.host, server.host);
-  const adminView = (await store.adminOrders())[0];
+  const adminView = (await store.adminOrders()).find(o => o.id === order.id);
   assert.equal(adminView.payment.utr, 'ABC123456789');
   assert.equal(adminView.customer.email, user.email);
 });
@@ -356,21 +357,32 @@ test('platform HTTP flow keeps customers isolated and only admin approval starts
   assert.equal(register.status, 201);
   const cookie = String(register.headers.get('set-cookie') || '').split(';')[0];
   assert.match(cookie, /^ag_customer_session=/);
+  const setPrice = await fetch(base + '/api/platform/admin/settings/pricing', {
+    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token' },
+    body: JSON.stringify({ monthlyPrice: 149 })
+  });
+  assert.equal(setPrice.status, 200);
+  const publicConfig = await fetch(base + '/api/platform/config');
+  assert.equal((await publicConfig.json()).monthlyPrice, 149);
   const created = await fetch(base + '/api/platform/orders', {
     method: 'POST', headers: { 'content-type': 'application/json', cookie },
     body: JSON.stringify({ serverName: 'HTTP SMP', host: '8.8.8.8', port: 25565, version: '1.21.11', botUsername: 'HTTPBot' })
   });
   assert.equal(created.status, 201);
-  const orderId = (await created.json()).order.id;
-  assert.equal(workers.size, 0);
-  const quote = await fetch(base + '/api/platform/admin/orders/' + orderId + '/quote', {
-    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token' },
-    body: JSON.stringify({ amount: 99 })
+  const firstOrder = (await created.json()).order;
+  const orderId = firstOrder.id;
+  assert.equal(firstOrder.status, 'payment_required');
+  assert.equal(firstOrder.amountDue, 149);
+  const secondCreated = await fetch(base + '/api/platform/orders', {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ serverName: 'HTTP SMP 2', host: '8.8.4.4', port: 25566, version: '1.21.11', botUsername: 'HTTPBot2' })
   });
-  assert.equal(quote.status, 200);
+  assert.equal(secondCreated.status, 201);
+  assert.equal((await secondCreated.json()).order.amountDue, 149);
+  assert.equal(workers.size, 0);
   const payment = await fetch(base + '/api/platform/orders/' + orderId + '/payment', {
     method: 'POST', headers: { 'content-type': 'application/json', cookie },
-    body: JSON.stringify({ amount: 99, utr: 'TEST12345678' })
+    body: JSON.stringify({ amount: 149, utr: 'TEST12345678' })
   });
   assert.equal(payment.status, 200);
   assert.equal(workers.size, 0);
@@ -387,4 +399,40 @@ test('platform HTTP flow keeps customers isolated and only admin approval starts
   assert.equal(approval.status, 200);
   assert.equal((await approval.json()).order.status, 'active');
   assert.equal(workers.size, 1);
+});
+
+
+test('global price applies to new orders and customer accounts can host up to five servers', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-pricing-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const store = createPlatformStore({ filePath: path.join(dir, 'platform.json') });
+  await store.init();
+  const user = await store.register({ email: 'multi@example.com', password: 'multi-server-password-123' });
+  assert.equal((await store.getSettings()).monthlyPrice, null);
+  await store.updateSettings({ monthlyPrice: 249 });
+  assert.equal((await store.getSettings()).monthlyPrice, 249);
+  const server = { serverName: 'Server', host: '8.8.8.8', port: 25565, version: '1.21.11', botUsername: 'MultiBot' };
+  const orders = [];
+  for (let i = 0; i < 5; i++) {
+    const order = await store.createOrder(user.id, { ...server, serverName: 'Server ' + (i + 1), port: 25565 + i, botUsername: 'MultiBot' + i });
+    assert.equal(order.status, 'payment_required');
+    assert.equal(order.amountDue, 249);
+    orders.push(order);
+  }
+  await assert.rejects(store.createOrder(user.id, { ...server, serverName: 'Server 6', botUsername: 'MultiBot6' }), /up to 5/);
+  await store.updateOrder(orders[0].id, { status: 'rejected' });
+  const sixth = await store.createOrder(user.id, { ...server, serverName: 'Server 6', botUsername: 'MultiBot6' });
+  assert.equal(sixth.amountDue, 249);
+});
+
+test('global monthly price persists across platform restarts', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-price-persist-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'platform.json');
+  const first = createPlatformStore({ filePath });
+  await first.init();
+  await first.updateSettings({ monthlyPrice: 399 });
+  const second = createPlatformStore({ filePath });
+  await second.init();
+  assert.equal((await second.getSettings()).monthlyPrice, 399);
 });
