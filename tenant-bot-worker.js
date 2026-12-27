@@ -8,6 +8,7 @@ const config = {
 };
 let bot = null, stopping = false, retryTimer = null, connectTimer = null;
 let antiAfkTimer = null, snapshotTimer = null, attempts = 0;
+const recentChat = [];
 let settings = {
   antiAfk: process.env.TENANT_ANTI_AFK !== 'false',
   randomJump: process.env.TENANT_RANDOM_JUMP === 'true',
@@ -49,7 +50,7 @@ function publishSnapshot() {
     position: { x: Math.round(position.x*100)/100, y: Math.round(position.y*100)/100, z: Math.round(position.z*100)/100 },
     players: Object.keys(bot.players || {}).filter(name => name && name !== bot.username).slice(0, 100),
     nearbyEntities, inventory, heldItem: bot.heldItem ? bot.heldItem.name : null,
-    timeOfDay: bot.time && Number.isFinite(bot.time.timeOfDay) ? bot.time.timeOfDay : null
+    chat: recentChat.slice(-30), timeOfDay: bot.time && Number.isFinite(bot.time.timeOfDay) ? bot.time.timeOfDay : null
   };
   send({ type: 'snapshot', game, at: new Date().toISOString() });
 }
@@ -80,6 +81,7 @@ function applySettings(next) {
   }
   startAntiAfk();
   send({ type: 'settings', settings: { ...settings }, at: new Date().toISOString() });
+  if (!settings.autoReconnect && retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
   if (!bot && settings.autoReconnect && !stopping) scheduleReconnect('Automatic reconnect enabled');
 }
 function scheduleReconnect(reason) {
@@ -125,6 +127,12 @@ function connect() {
       if (snapshotTimer) clearInterval(snapshotTimer);
       snapshotTimer = setInterval(publishSnapshot, 3000);
       snapshotTimer.unref?.();
+    });
+    current.on('messagestr', message => {
+      const text = String(message || '').slice(0, 500);
+      if (!text) return;
+      recentChat.push({ message: text, time: new Date().toISOString() });
+      if (recentChat.length > 50) recentChat.shift();
     });
     current.on('kicked', reason => { if (bot === current) report('warning', 'Kicked: ' + safeReason(reason)); });
     current.on('error', error => { if (bot === current) report('warning', 'Minecraft connection error: ' + error.message); });
