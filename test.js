@@ -232,3 +232,17 @@ test('admin rate limiter normalizes empty and oversized client identifiers', () 
   assert.equal(limit('').allowed, true);
   assert.equal(limit('unknown').allowed, false);
 });
+
+ 
+const { normalizePublicChatMessage } = require('./lib/chat-safety');
+
+test('public chat messages are normalized and length-limited', () => {
+  assert.equal(normalizePublicChatMessage('  Hello\nMinecraft  '), 'Hello Minecraft');
+  assert.equal(normalizePublicChatMessage('x'.repeat(250)).length, 180);
+});
+
+test('public chat messages cannot execute slash commands', () => {
+  assert.throws(() => normalizePublicChatMessage('/op player'), /cannot start with/);
+  assert.throws(() => normalizePublicChatMessage('   /weather clear'), /cannot start with/);
+  assert.throws(() => normalizePublicChatMessage('   '), /empty/);
+});

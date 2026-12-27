@@ -13,6 +13,7 @@ const { createResourcePlan, getSourceBlocks } = require('./lib/resource-plan');
 const { createMiningMissionPlan } = require('./lib/mining-mission');
 const { createHealthReport } = require('./lib/health');
 const { createRateLimiter } = require('./lib/rate-limit');
+const { normalizePublicChatMessage } = require('./lib/chat-safety');
 
 const env = process.env;
 const cfg = {
@@ -209,7 +210,8 @@ function scheduleReconnect(reason) {
   if(state.shuttingDown||state.reconnectTimer) return;
   state.connected=false; clearTimers();
   state.reconnectAttempts++;
-  const delay=Math.min(5000*Math.pow(1.6,Math.min(state.reconnectAttempts-1,5)),60000);
+  const backoff=Math.min(5000*Math.pow(1.6,Math.min(state.reconnectAttempts-1,5)),60000);
+  const delay=/duplicate_login/i.test(String(reason))?Math.max(30000,backoff):backoff;
   record('WARN','Reconnect in '+Math.round(delay/1000)+'s: '+reason);
   state.reconnectTimer=setTimeout(()=>{state.reconnectTimer=null;createBot();},delay);
 }
@@ -226,8 +228,10 @@ function createBot() {
     state.bot=bot;
     bot.loadPlugin(pathfinder);
     let loginDone=false;
-    const connectTimeout=setTimeout(()=>{if(!state.connected){record('WARN','No spawn received within 25 seconds; retrying connection');scheduleReconnect('connect timeout');try{bot.end();}catch(_){}}},25000);
+    const connectTimeout=setTimeout(()=>{if(state.bot===bot&&!state.connected&&!state.shuttingDown){record('WARN','No spawn received within 25 seconds; retrying connection');scheduleReconnect('connect timeout');try{bot.end();}catch(_){}}},25000);
+    let kickedReason=null;
     bot.once('spawn',()=>{
+      if(state.bot!==bot||state.shuttingDown){try{bot.end();}catch(_){}return;}
       clearTimeout(connectTimeout);
       state.connected=true;state.lastSpawnAt=new Date().toISOString();state.reconnectAttempts=0;
       try { state.mcData=minecraftData(bot.version); state.move=new Movements(bot,state.mcData); }
@@ -238,25 +242,29 @@ function createBot() {
       startModules(bot);
     });
     bot.on('messagestr',msg=>{
+      if(state.bot!==bot)return;
       const m=String(msg).toLowerCase();
       if(loginDone||!cfg.loginPassword) return;
       if(/\/login|please login|please log in/.test(m)) {loginDone=true;try{bot.chat('/login '+cfg.loginPassword);}catch(e){record('ERROR','Login command failed: '+e.message);}record('INFO','Configured login command sent');}
       else if(/\/register|please register/.test(m)) {loginDone=true;try{bot.chat('/register '+cfg.loginPassword+' '+cfg.loginPassword);}catch(e){record('ERROR','Register command failed: '+e.message);}record('INFO','Configured registration command sent');}
     });
     bot.on('chat',(username,message)=>{
-      if(!username||username===bot.username) return;
+      if(state.bot!==bot||!username||username===bot.username) return;
       state.chat.push({time:new Date().toISOString(),username,message:String(message).slice(0,300)});
       if(state.chat.length>200) state.chat.shift();
       handlePlayerChat(username,String(message));
     });
-    bot.on('whisper',(username,message)=>{ if(username&&username!==bot.username) handlePlayerChat(username,String(message)); });
-    bot.on('health',()=>{if(cfg.autoEat) void autoEat(bot);});
-    bot.on('kicked',reason=>{record('WARN','Kicked: '+reasonText(reason));void discord('🔴 Bot kicked: '+reasonText(reason));});
-    bot.on('error',err=>record('ERROR','Mineflayer: '+err.message));
+    bot.on('whisper',(username,message)=>{ if(state.bot===bot&&username&&username!==bot.username) handlePlayerChat(username,String(message)); });
+    bot.on('health',()=>{if(state.bot===bot&&cfg.autoEat) void autoEat(bot);});
+    bot.on('kicked',reason=>{if(state.bot!==bot)return;kickedReason=reasonText(reason);record('WARN','Kicked: '+kickedReason);void discord('🔴 Bot kicked: '+kickedReason);});
+    bot.on('error',err=>{if(state.bot===bot)record('ERROR','Mineflayer: '+err.message);});
     bot.on('end',reason=>{
-      clearTimeout(connectTimeout);state.connected=false;state.lastDisconnect=new Date().toISOString();
-      record('WARN','Disconnected: '+reasonText(reason));void discord('🔴 Bot disconnected: '+reasonText(reason));
-      scheduleReconnect('socket ended');
+      clearTimeout(connectTimeout);
+      if(state.bot!==bot)return;
+      state.connected=false;state.bot=null;state.lastDisconnect=new Date().toISOString();
+      const detail=kickedReason||reasonText(reason);
+      record('WARN','Disconnected: '+detail);void discord('🔴 Bot disconnected: '+detail);
+      scheduleReconnect(detail);
     });
   } catch(e) { record('ERROR','Bot create failed: '+e.message);scheduleReconnect('create failed'); }
 }
@@ -488,8 +496,7 @@ async function executeBrainTool(name,args) {
   }
   if(!bot||!state.connected) throw new Error('Minecraft bot is not connected.');
   if(name==='send_server_message') {
-    const msg=String(args.message||'').replace(/[\r\n§]/g,' ').trim().slice(0,180);
-    if(!msg) throw new Error('Message is empty.');
+    const msg=normalizePublicChatMessage(args.message);
     if(!sendChat(msg)) throw new Error('Minecraft chat send failed.');
     return {sent:true,message:msg};
   }
