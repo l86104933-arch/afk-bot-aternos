@@ -70,12 +70,12 @@ app.use((req,res,next)=>{
 app.use(express.json({ limit: '16kb' }));
 const platformDataDir = env.PLATFORM_DATA_DIR || path.join(cfg.knowledgeDir, 'platform');
 const platformSessionDays = Number(env.PLATFORM_SESSION_DAYS || 7);
-const maxCustomerBots = Number(env.MAX_CUSTOMER_BOTS || 2);
+const maxCustomerBots = Number(env.MAX_CUSTOMER_BOTS || 0);
 if (!Number.isInteger(platformSessionDays) || platformSessionDays < 1 || platformSessionDays > 90) {
   console.error('[CONFIG] PLATFORM_SESSION_DAYS must be an integer from 1 to 90'); process.exit(1);
 }
-if (!Number.isInteger(maxCustomerBots) || maxCustomerBots < 1 || maxCustomerBots > 20) {
-  console.error('[CONFIG] MAX_CUSTOMER_BOTS must be an integer from 1 to 20'); process.exit(1);
+if (!Number.isInteger(maxCustomerBots) || maxCustomerBots < 0 || maxCustomerBots > 10000) {
+  console.error('[CONFIG] MAX_CUSTOMER_BOTS must be 0 (no software cap) or an integer from 1 to 10000'); process.exit(1);
 }
 const platformStore = createPlatformStore({
   filePath: path.join(platformDataDir, 'platform.json'),

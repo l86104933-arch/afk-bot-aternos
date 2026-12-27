@@ -402,7 +402,7 @@ test('platform HTTP flow keeps customers isolated and only admin approval starts
 });
 
 
-test('global price applies to new orders and customer accounts can host up to five servers', async t => {
+test('global price applies to new orders and customer accounts are not blocked by an arbitrary server cap', async t => {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-pricing-'));
   t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
   const store = createPlatformStore({ filePath: path.join(dir, 'platform.json') });
@@ -419,10 +419,15 @@ test('global price applies to new orders and customer accounts can host up to fi
     assert.equal(order.amountDue, 249);
     orders.push(order);
   }
-  await assert.rejects(store.createOrder(user.id, { ...server, serverName: 'Server 6', botUsername: 'MultiBot6' }), /up to 5/);
-  await store.updateOrder(orders[0].id, { status: 'rejected' });
   const sixth = await store.createOrder(user.id, { ...server, serverName: 'Server 6', botUsername: 'MultiBot6' });
+  const seventh = await store.createOrder(user.id, { ...server, serverName: 'Server 7', botUsername: 'MultiBot7' });
+  assert.equal(sixth.status, 'payment_required');
+  assert.equal(seventh.status, 'payment_required');
   assert.equal(sixth.amountDue, 249);
+  assert.equal(seventh.amountDue, 249);
+  await store.updateOrder(orders[0].id, { status: 'rejected' });
+  const eighth = await store.createOrder(user.id, { ...server, serverName: 'Server 8', botUsername: 'MultiBot8' });
+  assert.equal(eighth.amountDue, 249);
 });
 
 test('global monthly price persists across platform restarts', async t => {
