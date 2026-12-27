@@ -101,6 +101,10 @@ button,.btn,a.btn{min-height:42px}
  .ag-account-actions{grid-template-columns:minmax(0,1fr)}
 }
 
+
+.bot-panel{margin-top:14px;padding:15px;border:1px solid rgba(100,230,240,.24);border-radius:16px;background:linear-gradient(145deg,rgba(18,39,61,.88),rgba(12,21,37,.92));box-shadow:0 12px 35px #0003}
+.bot-panel[hidden]{display:none}.bot-panel-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.bot-panel h4{margin:0 0 8px;font-size:15px}.bot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0}.bot-stat{padding:11px;border:1px solid var(--line);border-radius:12px;background:#081524aa;min-width:0}.bot-stat small{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em}.bot-stat b{display:block;margin-top:5px;overflow-wrap:anywhere}.bot-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:14px 0}.bot-setting{display:flex;align-items:center;gap:9px;padding:11px;border:1px solid var(--line);border-radius:11px;background:#0b1929}.bot-setting input{accent-color:var(--cyan);width:18px;height:18px}.bot-feed{padding:10px;border:1px solid var(--line);border-radius:10px;margin-top:8px;overflow-wrap:anywhere;color:#c8d6e8;font-size:12px}.bot-muted{color:var(--muted);font-size:12px}.bot-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+@media(max-width:620px){.bot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bot-settings,.bot-cols{grid-template-columns:1fr}.bot-panel{padding:12px}}
 </style>
 </head>
 <body><div class="wrap">
@@ -149,7 +153,43 @@ if(o.status==='approved')action='<div class="notice">Payment verified. Your serv
 if(o.status==='active')action='<div class="payment"><b>BOT SERVICE · '+esc(runtime.status||o.serviceStatus||'starting').toUpperCase()+'</b><div class="hint">'+esc(runtime.detail||'Dedicated worker allocated. The Minecraft server must be online and reachable.')+'</div><div class="hint">Subscription ends: '+esc(o.subscriptionEndsAt?new Date(o.subscriptionEndsAt).toLocaleString():'—')+'</div></div>';
 if(o.status==='rejected')action='<div class="notice">Request declined. '+esc(o.adminNote||'Please contact admin for details.')+'</div>';
 if(o.status==='expired')action='<div class="notice">This hosting term has expired. Contact admin to renew.</div>';
-return '<article class="order"><div class="orderTop"><div><h3>'+esc(s.serverName||'Minecraft server')+'</h3><div class="hint">Request · '+esc(o.id.slice(0,8))+'</div></div><span class="badge '+(good?'good':o.status==='rejected'?'warn':'')+'">'+esc(status)+'</span></div><div class="server">Host: '+esc(s.host)+':'+esc(s.port)+'<br>Version: '+esc(s.version)+' · Bot: '+esc(s.botUsername)+'<br>Created: '+esc(new Date(o.createdAt).toLocaleString())+'</div>'+action+'</article>'}).join('')}
+const botSettingsButton=['approved','active'].includes(o.status)?'<button class="btn primary" style="margin-top:12px;width:100%" onclick="openBotSettings(&quot;'+esc(o.id)+'&quot;)">⚙ Bot Settings &amp; Live Status</button><section class="bot-panel" id="botpanel-'+esc(o.id)+'" hidden></section>':'';
+return '<article class="order"><div class="orderTop"><div><h3>'+esc(s.serverName||'Minecraft server')+'</h3><div class="hint">Request · '+esc(o.id.slice(0,8))+'</div></div><span class="badge '+(good?'good':o.status==='rejected'?'warn':'')+'">'+esc(status)+'</span></div><div class="server">Host: '+esc(s.host)+':'+esc(s.port)+'<br>Version: '+esc(s.version)+' · Bot: '+esc(s.botUsername)+'<br>Created: '+esc(new Date(o.createdAt).toLocaleString())+'</div>'+action+botSettingsButton+'</article>'}).join('')}
+function botStat(label,value){return '<div class="bot-stat"><small>'+esc(label)+'</small><b>'+esc(value==null||value===''?'—':value)+'</b></div>'}
+function botList(items,format){return Array.isArray(items)&&items.length?items.map(format).join(''): 'No data available yet.'}
+async function openBotSettings(id){
+ const panel=$('botpanel-'+id);if(!panel)return;
+ panel.hidden=false;panel.innerHTML='<div class="bot-muted">Loading your bot status…</div>';
+ try{const d=await api('/api/platform/orders/'+encodeURIComponent(id)+'/live');renderBotSettings(id,d)}
+ catch(e){panel.innerHTML='<div class="error">'+esc(e.message)+'</div>'}
+}
+function renderBotSettings(id,d){
+ const panel=$('botpanel-'+id);if(!panel)return;
+ const r=d.runtime||{},g=r.game||{},s=r.settings||{};
+ const online=!!(r.connected&&g.connected);
+ const pos=g.position?([g.position.x,g.position.y,g.position.z].join(', ')):'Not available';
+ const players=botList(g.players,n=>'<div class="bot-feed">'+esc(n)+'</div>');
+ const inventory=botList(g.inventory,i=>'<div class="bot-feed">'+esc(i.name)+' × '+esc(i.count)+'</div>');
+ const entities=botList(g.nearbyEntities,e=>'<div class="bot-feed">'+esc(e.name)+' · '+esc(e.distance)+' blocks</div>');
+ const logs=botList((r.logs||[]).slice().reverse(),l=>'<div class="bot-feed"><b>'+esc(l.status)+'</b> · '+esc(l.detail)+'<div class="bot-muted">'+esc(l.at?new Date(l.at).toLocaleString():'')+'</div></div>');
+ panel.innerHTML='<div class="bot-panel-head"><div><h4>Bot Control Center</h4><div class="bot-muted">Private live view for this hosting service</div></div><button class="btn" onclick="openBotSettings(&quot;'+esc(id)+'&quot;)">↻ Refresh</button></div>'+
+ '<div class="bot-grid">'+botStat('Bot status',online?'ONLINE':String(r.status||'offline').toUpperCase())+botStat('Health',g.health==null?'—':g.health+' HP')+botStat('Food',g.food==null?'—':g.food+'/20')+botStat('Position',pos)+botStat('Dimension',g.dimension||'—')+botStat('Game mode',g.gameMode||'—')+botStat('Minecraft version',g.version||d.order.server.version)+botStat('Players online',(g.players||[]).length)+botStat('Nearby entities',(g.nearbyEntities||[]).length)+'</div>'+
+ '<div class="bot-muted">'+esc(r.detail||'Waiting for worker telemetry. The Minecraft server must be online and reachable.')+'</div>'+
+ '<h4 style="margin-top:16px">Bot behavior settings</h4><div class="bot-settings">'+
+ '<label class="bot-setting"><input type="checkbox" id="set-afk-'+esc(id)+'" '+(s.antiAfk!==false?'checked':'')+'> Anti-AFK movement</label>'+
+ '<label class="bot-setting"><input type="checkbox" id="set-jump-'+esc(id)+'" '+(s.randomJump===true?'checked':'')+'> Random jump</label>'+
+ '<label class="bot-setting"><input type="checkbox" id="set-look-'+esc(id)+'" '+(s.lookAround!==false?'checked':'')+'> Look around</label>'+
+ '<label class="bot-setting"><input type="checkbox" id="set-reconnect-'+esc(id)+'" '+(s.autoReconnect!==false?'checked':'')+'> Auto reconnect</label></div>'+
+ '<button class="btn primary" style="width:100%" onclick="saveBotSettings(&quot;'+esc(id)+'&quot;)">Save bot settings</button><div id="bot-settings-msg-'+esc(id)+'" class="bot-muted" style="margin-top:8px"></div>'+
+ '<div class="bot-cols"><div><h4>Online players</h4>'+players+'</div><div><h4>Nearby entities</h4>'+entities+'</div><div><h4>Inventory</h4>'+inventory+'</div><div><h4>Recent worker activity</h4>'+logs+'</div></div>'+
+ '<div class="bot-muted" style="margin-top:10px">Live game data refreshes when you tap Refresh. Settings are saved to your service and applied to a running worker.</div>';
+}
+async function saveBotSettings(id){
+ const msg=$('bot-settings-msg-'+id);msg.textContent='Saving…';
+ const settings={antiAfk:$('set-afk-'+id).checked,randomJump:$('set-jump-'+id).checked,lookAround:$('set-look-'+id).checked,autoReconnect:$('set-reconnect-'+id).checked};
+ try{await api('/api/platform/orders/'+encodeURIComponent(id)+'/settings',{method:'PATCH',body:JSON.stringify(settings)});msg.textContent='Saved. Your bot settings have been updated.';await openBotSettings(id)}
+ catch(e){msg.textContent=e.message}
+}
 async function submitPayment(id){const msg=$('paymsg-'+id);msg.textContent='Submitting…';try{await api('/api/platform/orders/'+encodeURIComponent(id)+'/payment',{method:'POST',body:JSON.stringify({amount:Number($('amount-'+id).value),utr:$('utr-'+id).value.trim()})});msg.textContent='Submitted. Admin will verify your payment.';await loadOrders()}catch(e){msg.textContent=e.message}}
 async function copyText(t){try{await navigator.clipboard.writeText(t)}catch(_){const el=document.createElement('textarea');el.value=t;document.body.appendChild(el);el.select();document.execCommand('copy');el.remove()}}
 async function init(){try{const c=await api('/api/platform/config');upiId=c.upiId||upiId;monthlyPrice=Number.isInteger(c.monthlyPrice)?c.monthlyPrice:null;$('publicPrice').textContent=monthlyPrice?'₹'+monthlyPrice:'Price not set';$('publicPriceNote').textContent=monthlyPrice?'Pay once per server for 30 days. UPI payment is verified by admin before activation.':'Admin is preparing the current price. You can still submit a server request for a custom quote.';try{const d=await api('/api/platform/me');currentUser=d.user;await showApp()}catch(_){}}catch(e){$('authMessage').textContent=e.message}}
