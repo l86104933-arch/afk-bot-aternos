@@ -22,6 +22,45 @@ body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;opa
 .lang-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.lang-tools select{max-width:145px;min-height:37px;padding:7px 10px;border-radius:10px;border:1px solid var(--line);background:#0a1728;color:var(--text);font:inherit;font-size:12px}.live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#69e3af;box-shadow:0 0 12px #69e3af;margin-right:6px}
 @media(max-width:560px){.top{top:5px;padding:10px;border-radius:15px;flex-wrap:wrap}.lang-tools{width:100%}.lang-tools select{flex:1;max-width:none}.brand small{font-size:10px}.hero{padding:24px 0 18px}.stats{gap:9px}.card,.panel{border-radius:17px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+/* AG Universal Device Experience — phone, tablet, laptop and desktop */
+html{width:100%;min-width:0;overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-behavior:smooth}
+body{width:100%;min-width:0;overflow-x:hidden;overscroll-behavior-y:contain}
+.wrap{width:min(100%,1440px);min-width:0;padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+img,svg,video,canvas{max-width:100%;height:auto}
+input,select,textarea,button,a{max-width:100%;touch-action:manipulation}
+input,select,textarea{min-width:0}
+button,.btn,a.btn{min-height:42px}
+.card,.panel,.order,.payment,.notice,.sectionHead,.row,.grid,.mainGrid,.stats{min-width:0}
+.card,.panel,.order,.notice,.muted,.hint,.details,.server,.footer{overflow-wrap:anywhere;word-break:normal}
+.tablewrap{max-width:100%;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.tablewrap table{min-width:560px}
+@media(min-width:1500px){.wrap{max-width:1560px;padding-left:28px;padding-right:28px}.grid{gap:20px}.card{padding:22px}}
+@media(min-width:1100px){.mainGrid{grid-template-columns:minmax(320px,.88fr) minmax(0,1.12fr)}.grid{gap:18px}}
+@media(max-width:900px){.wrap{padding-top:18px}.top{position:relative;top:auto;flex-wrap:wrap;align-items:center}.grid,.mainGrid{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.sectionHead{flex-wrap:wrap}.sectionHead>.row{justify-content:flex-start}}
+@media(max-width:600px){
+  .wrap{padding:12px 10px calc(28px + env(safe-area-inset-bottom))}
+  .top{position:relative;top:auto;gap:10px;padding:10px;border-radius:15px;margin-bottom:16px}
+  .brand{min-width:0;flex:1 1 180px;gap:9px}.brand b{font-size:11px;letter-spacing:.08em}.brand small{font-size:10px;overflow-wrap:anywhere}.logo{width:38px;height:38px;flex:0 0 38px}
+  .top>.row{width:100%;gap:7px}.top>.row>*{flex:1 1 auto;text-align:center}
+  .lang-tools{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:7px}.lang-tools .pill{grid-column:1/-1;text-align:center}.lang-tools select{width:100%;max-width:none;min-width:0;min-height:42px}
+  .hero{padding:18px 0 16px}.hero h1{font-size:clamp(27px,8vw,40px);line-height:1.08;overflow-wrap:anywhere}.hero p,.muted{font-size:14px}
+  .panel,.card{padding:14px;border-radius:17px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat{padding:11px}.stat small{font-size:9px;letter-spacing:.07em}.stat strong{font-size:clamp(20px,6vw,26px)}
+  .sectionHead{align-items:flex-start;gap:9px}.sectionHead h2{font-size:17px}.sectionHead>.row{width:100%}.sectionHead>.row .btn{flex:1}
+  .field{min-width:0}.field input,.field select{min-height:46px;font-size:16px}
+  .btn{min-height:44px;padding:11px 12px;white-space:normal;line-height:1.25}.row{gap:7px}.row>.btn,.row>a.btn{flex:1 1 auto;text-align:center}
+  .order{padding:12px}.orderTop{flex-wrap:wrap}.orderTop>div{min-width:0;flex:1 1 180px}.badge{white-space:normal;max-width:100%}.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.actions .btn{width:100%}
+  .quote{align-items:stretch}.quote .field{flex:1 1 100%}.quote>.btn{width:100%}
+  .payment .row{align-items:stretch}.payment .row>*{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}.amount{font-size:22px}
+  .footer{padding-bottom:env(safe-area-inset-bottom)}
+}
+@media(max-width:380px){
+  .wrap{padding-left:8px;padding-right:8px}.panel,.card{padding:11px}.stats{gap:7px}.stat{padding:9px}.stat small{font-size:8px}.brand b{font-size:10px}.actions{grid-template-columns:1fr}.lang-tools{grid-template-columns:1fr}.lang-tools .pill{grid-column:auto}
+}
+@media(min-width:601px) and (max-width:900px){.wrap{padding-left:18px;padding-right:18px}.top{flex-wrap:wrap}.lang-tools{margin-left:auto}.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.mainGrid,.grid{grid-template-columns:minmax(0,1fr)}}
+@media(orientation:landscape) and (max-height:500px) and (max-width:950px){.top{position:relative;top:auto}.hero{padding-top:12px;padding-bottom:12px}.panel,.card{backdrop-filter:blur(12px)}}
+@media(hover:none),(pointer:coarse){.btn:hover,.card:hover,.order:hover{transform:none;filter:none}.btn{min-height:46px}.field input,.field select{min-height:46px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}}
 </style></head>
 <body><div class="wrap">
 <header class="top"><div class="brand"><div class="logo">AG</div><div><b>AG BOT HOSTING</b><small>Administrator command center</small></div></div><div class="row"><a class="btn" href="/">Customer portal ↗</a><span class="pill">● Admin access</span></div></header>
