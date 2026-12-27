@@ -315,3 +315,76 @@ test('customer server validation blocks localhost, private IPs and malformed use
   await assert.rejects(validatePublicHost('127.0.0.1'), /Private or reserved/);
   await assert.rejects(validatePublicHost('localhost'), /valid public Minecraft/);
 });
+
+
+test('platform HTTP flow keeps customers isolated and only admin approval starts workers', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-http-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const express = require('express');
+  const { createPlatformRoutes } = require('./lib/platform-routes');
+  const store = createPlatformStore({ filePath: path.join(dir, 'platform.json') });
+  const workers = new Map();
+  const tenantManager = {
+    maxBots: 2,
+    count: () => workers.size,
+    list: () => Array.from(workers.values()),
+    get: id => workers.get(id) || { orderId: id, status: 'not_started', connected: false, logs: [] },
+    start: order => {
+      const worker = { orderId: order.id, status: 'running', connected: true, detail: 'Connected in test', logs: [] };
+      workers.set(order.id, worker);
+      return worker;
+    },
+    stop: id => { workers.delete(id); return { orderId: id, status: 'stopped', connected: false, logs: [] }; },
+    stopAll: () => workers.clear()
+  };
+  const app = express();
+  app.use(express.json({ limit: '16kb' }));
+  const adminGuard = (req, res, next) => {
+    if (req.get('authorization') !== 'Bearer test-admin-token') return res.status(401).json({ error: 'Unauthorized' });
+    next();
+  };
+  createPlatformRoutes({ app, express, store, tenantManager, requireAdmin: adminGuard, upiId: 'test@upi', sessionTtlMs: 3600000, termDays: 30 });
+  const server = await new Promise(resolve => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const register = await fetch(base + '/api/platform/auth/register', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'http-buyer@example.com', password: 'http-test-password-123', displayName: 'HTTP Buyer' })
+  });
+  assert.equal(register.status, 201);
+  const cookie = String(register.headers.get('set-cookie') || '').split(';')[0];
+  assert.match(cookie, /^ag_customer_session=/);
+  const created = await fetch(base + '/api/platform/orders', {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ serverName: 'HTTP SMP', host: '8.8.8.8', port: 25565, version: '1.21.11', botUsername: 'HTTPBot' })
+  });
+  assert.equal(created.status, 201);
+  const orderId = (await created.json()).order.id;
+  assert.equal(workers.size, 0);
+  const quote = await fetch(base + '/api/platform/admin/orders/' + orderId + '/quote', {
+    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token' },
+    body: JSON.stringify({ amount: 99 })
+  });
+  assert.equal(quote.status, 200);
+  const payment = await fetch(base + '/api/platform/orders/' + orderId + '/payment', {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ amount: 99, utr: 'TEST12345678' })
+  });
+  assert.equal(payment.status, 200);
+  assert.equal(workers.size, 0);
+  const premature = await fetch(base + '/api/platform/admin/orders/' + orderId + '/approve', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer wrong-token' }, body: '{}'
+  });
+  assert.equal(premature.status, 401);
+  const customerView = await fetch(base + '/api/platform/orders', { headers: { cookie } });
+  const customerOrder = (await customerView.json()).orders[0];
+  assert.equal(customerOrder.payment.utr, undefined);
+  const approval = await fetch(base + '/api/platform/admin/orders/' + orderId + '/approve', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token' }, body: '{}'
+  });
+  assert.equal(approval.status, 200);
+  assert.equal((await approval.json()).order.status, 'active');
+  assert.equal(workers.size, 1);
+});
