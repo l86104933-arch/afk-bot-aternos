@@ -25,6 +25,7 @@ jobs:
       - name: Syntax-check application, libraries and dashboard
         run: |
           node --check index.js
+          node --check tenant-bot-worker.js
           node --check test.js
           for file in lib/*.js; do node --check "$file"; done
           node -e "const fs=require('node:fs'); const html=fs.readFileSync('dashboard.html','utf8'); const scripts=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]; if(!scripts.length) throw new Error('No dashboard script found'); for(const script of scripts) new Function(script[1]); console.log('Dashboard JavaScript syntax OK');"
