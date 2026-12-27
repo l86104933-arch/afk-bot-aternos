@@ -25,9 +25,10 @@ jobs:
       - name: Syntax-check application, libraries and dashboard
         run: |
           node --check index.js
+          node --check tenant-bot-worker.js
           node --check test.js
           for file in lib/*.js; do node --check "$file"; done
-          node -e "const fs=require('node:fs'); const html=fs.readFileSync('dashboard.html','utf8'); const scripts=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]; if(!scripts.length) throw new Error('No dashboard script found'); for(const script of scripts) new Function(script[1]); console.log('Dashboard JavaScript syntax OK');"
+          node -e "const fs=require('node:fs'); for (const file of ['dashboard.html','customer.html','admin-platform.html']) { const html=fs.readFileSync(file,'utf8'); const scripts=[...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]; if(!scripts.length) throw new Error('No dashboard script found in '+file); for(const script of scripts) new Function(script[1]); console.log(file+' JavaScript syntax OK'); }"
       - run: npm test
 
   safe-dependency-maintenance:

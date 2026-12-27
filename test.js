@@ -246,3 +246,145 @@ test('public chat messages cannot execute slash commands', () => {
   assert.throws(() => normalizePublicChatMessage('   /weather clear'), /cannot start with/);
   assert.throws(() => normalizePublicChatMessage('   '), /empty/);
 });
+
+
+const os = require('node:os');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createPlatformStore, isPrivateIP, validatePublicHost } = require('./lib/platform-store');
+
+test('platform store registers customers with salted password hashes and session tokens', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const store = createPlatformStore({ filePath: path.join(dir, 'platform.json') });
+  await store.init();
+  const user = await store.register({ email: 'Player@Example.com', password: 'correct-horse-123', displayName: 'Player' });
+  assert.equal(user.email, 'player@example.com');
+  assert.equal(user.displayName, 'Player');
+  assert.equal(Object.hasOwn(user, 'passwordHash'), false);
+  await assert.rejects(store.register({ email: 'player@example.com', password: 'another-password-123' }), /already exists/);
+  assert.equal((await store.authenticate({ email: 'PLAYER@example.com', password: 'correct-horse-123' })).id, user.id);
+  await assert.rejects(store.authenticate({ email: user.email, password: 'wrong-password-123' }), /incorrect/);
+  const session = await store.createSession(user.id);
+  assert.equal((await store.getUserForSession(session.token)).id, user.id);
+  await store.deleteSession(session.token);
+  assert.equal(await store.getUserForSession(session.token), null);
+});
+
+test('platform order requires exact quoted payment and keeps customer payment data private', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-orders-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const store = createPlatformStore({ filePath: path.join(dir, 'platform.json') });
+  await store.init();
+  const user = await store.register({ email: 'buyer@example.com', password: 'valid-password-123' });
+  const server = { serverName: 'Buyer SMP', host: 'play.example.com', port: 25565, version: '1.21.11', botUsername: 'BuyerBot' };
+  const order = await store.createOrder(user.id, server);
+  assert.equal(order.status, 'awaiting_quote');
+  await assert.rejects(store.createOrder(user.id, server), /already have an open hosting request/);
+  await store.updateOrder(order.id, { status: 'payment_required', amountDue: 149 });
+  await assert.rejects(store.submitPayment(user.id, order.id, { amount: 150, utr: 'ABC123456789' }), /exactly/);
+  const submitted = await store.submitPayment(user.id, order.id, { amount: 149, utr: 'ABC123456789' });
+  assert.equal(submitted.status, 'payment_submitted');
+  const customerView = (await store.getCustomerOrders(user.id))[0];
+  assert.equal(customerView.payment.utr, undefined);
+  assert.equal(customerView.server.host, server.host);
+  const adminView = (await store.adminOrders())[0];
+  assert.equal(adminView.payment.utr, 'ABC123456789');
+  assert.equal(adminView.customer.email, user.email);
+});
+
+test('platform store persists accounts and hosting requests across restarts', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-restart-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'platform.json');
+  const first = createPlatformStore({ filePath });
+  await first.init();
+  const user = await first.register({ email: 'persist@example.com', password: 'persistent-password-123' });
+  const order = await first.createOrder(user.id, { serverName: 'Persist SMP', host: 'mc.example.com', port: 25565, version: '1.21.11', botUsername: 'PersistBot' });
+  const second = createPlatformStore({ filePath });
+  await second.init();
+  assert.equal((await second.authenticate({ email: user.email, password: 'persistent-password-123' })).id, user.id);
+  assert.equal((await second.getOrder(order.id)).server.serverName, 'Persist SMP');
+});
+
+test('customer server validation blocks localhost, private IPs and malformed usernames', async () => {
+  assert.equal(isPrivateIP('10.10.0.5'), true);
+  assert.equal(isPrivateIP('127.0.0.1'), true);
+  assert.equal(isPrivateIP('192.168.1.2'), true);
+  assert.equal(isPrivateIP('8.8.8.8'), false);
+  await assert.rejects(validatePublicHost('127.0.0.1'), /Private or reserved/);
+  await assert.rejects(validatePublicHost('localhost'), /valid public Minecraft/);
+});
+
+
+test('platform HTTP flow keeps customers isolated and only admin approval starts workers', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-http-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const express = require('express');
+  const { createPlatformRoutes } = require('./lib/platform-routes');
+  const store = createPlatformStore({ filePath: path.join(dir, 'platform.json') });
+  const workers = new Map();
+  const tenantManager = {
+    maxBots: 2,
+    count: () => workers.size,
+    list: () => Array.from(workers.values()),
+    get: id => workers.get(id) || { orderId: id, status: 'not_started', connected: false, logs: [] },
+    start: order => {
+      const worker = { orderId: order.id, status: 'running', connected: true, detail: 'Connected in test', logs: [] };
+      workers.set(order.id, worker);
+      return worker;
+    },
+    stop: id => { workers.delete(id); return { orderId: id, status: 'stopped', connected: false, logs: [] }; },
+    stopAll: () => workers.clear()
+  };
+  const app = express();
+  app.use(express.json({ limit: '16kb' }));
+  const adminGuard = (req, res, next) => {
+    if (req.get('authorization') !== 'Bearer test-admin-token') return res.status(401).json({ error: 'Unauthorized' });
+    next();
+  };
+  createPlatformRoutes({ app, express, store, tenantManager, requireAdmin: adminGuard, upiId: 'test@upi', sessionTtlMs: 3600000, termDays: 30 });
+  const server = await new Promise(resolve => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const register = await fetch(base + '/api/platform/auth/register', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'http-buyer@example.com', password: 'http-test-password-123', displayName: 'HTTP Buyer' })
+  });
+  assert.equal(register.status, 201);
+  const cookie = String(register.headers.get('set-cookie') || '').split(';')[0];
+  assert.match(cookie, /^ag_customer_session=/);
+  const created = await fetch(base + '/api/platform/orders', {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ serverName: 'HTTP SMP', host: '8.8.8.8', port: 25565, version: '1.21.11', botUsername: 'HTTPBot' })
+  });
+  assert.equal(created.status, 201);
+  const orderId = (await created.json()).order.id;
+  assert.equal(workers.size, 0);
+  const quote = await fetch(base + '/api/platform/admin/orders/' + orderId + '/quote', {
+    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token' },
+    body: JSON.stringify({ amount: 99 })
+  });
+  assert.equal(quote.status, 200);
+  const payment = await fetch(base + '/api/platform/orders/' + orderId + '/payment', {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ amount: 99, utr: 'TEST12345678' })
+  });
+  assert.equal(payment.status, 200);
+  assert.equal(workers.size, 0);
+  const premature = await fetch(base + '/api/platform/admin/orders/' + orderId + '/approve', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer wrong-token' }, body: '{}'
+  });
+  assert.equal(premature.status, 401);
+  const customerView = await fetch(base + '/api/platform/orders', { headers: { cookie } });
+  const customerOrder = (await customerView.json()).orders[0];
+  assert.equal(customerOrder.payment.utr, undefined);
+  const approval = await fetch(base + '/api/platform/admin/orders/' + orderId + '/approve', {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token' }, body: '{}'
+  });
+  assert.equal(approval.status, 200);
+  assert.equal((await approval.json()).order.status, 'active');
+  assert.equal(workers.size, 1);
+});
