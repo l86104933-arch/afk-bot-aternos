@@ -400,3 +400,39 @@ test('platform HTTP flow keeps customers isolated and only admin approval starts
   assert.equal((await approval.json()).order.status, 'active');
   assert.equal(workers.size, 1);
 });
+
+
+test('global price applies to new orders and customer accounts can host up to five servers', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-pricing-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const store = createPlatformStore({ filePath: path.join(dir, 'platform.json') });
+  await store.init();
+  const user = await store.register({ email: 'multi@example.com', password: 'multi-server-password-123' });
+  assert.equal((await store.getSettings()).monthlyPrice, null);
+  await store.updateSettings({ monthlyPrice: 249 });
+  assert.equal((await store.getSettings()).monthlyPrice, 249);
+  const server = { serverName: 'Server', host: '8.8.8.8', port: 25565, version: '1.21.11', botUsername: 'MultiBot' };
+  const orders = [];
+  for (let i = 0; i < 5; i++) {
+    const order = await store.createOrder(user.id, { ...server, serverName: 'Server ' + (i + 1), port: 25565 + i, botUsername: 'MultiBot' + i });
+    assert.equal(order.status, 'payment_required');
+    assert.equal(order.amountDue, 249);
+    orders.push(order);
+  }
+  await assert.rejects(store.createOrder(user.id, { ...server, serverName: 'Server 6', botUsername: 'MultiBot6' }), /up to 5/);
+  await store.updateOrder(orders[0].id, { status: 'rejected' });
+  const sixth = await store.createOrder(user.id, { ...server, serverName: 'Server 6', botUsername: 'MultiBot6' });
+  assert.equal(sixth.amountDue, 249);
+});
+
+test('global monthly price persists across platform restarts', async t => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-platform-price-persist-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const filePath = path.join(dir, 'platform.json');
+  const first = createPlatformStore({ filePath });
+  await first.init();
+  await first.updateSettings({ monthlyPrice: 399 });
+  const second = createPlatformStore({ filePath });
+  await second.init();
+  assert.equal((await second.getSettings()).monthlyPrice, 399);
+});
