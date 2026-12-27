@@ -171,6 +171,7 @@ function renderBotSettings(id,d){
  const players=botList(g.players,n=>'<div class="bot-feed">'+esc(n)+'</div>');
  const inventory=botList(g.inventory,i=>'<div class="bot-feed">'+esc(i.name)+' × '+esc(i.count)+'</div>');
  const entities=botList(g.nearbyEntities,e=>'<div class="bot-feed">'+esc(e.name)+' · '+esc(e.distance)+' blocks</div>');
+ const chat=botList(g.chat||[],m=>'<div class="bot-feed">'+esc(m.message)+'<div class="bot-muted">'+esc(m.time?new Date(m.time).toLocaleTimeString():'')+'</div></div>');
  const logs=botList((r.logs||[]).slice().reverse(),l=>'<div class="bot-feed"><b>'+esc(l.status)+'</b> · '+esc(l.detail)+'<div class="bot-muted">'+esc(l.at?new Date(l.at).toLocaleString():'')+'</div></div>');
  panel.innerHTML='<div class="bot-panel-head"><div><h4>Bot Control Center</h4><div class="bot-muted">Private live view for this hosting service</div></div><button class="btn" onclick="openBotSettings(&quot;'+esc(id)+'&quot;)">↻ Refresh</button></div>'+
  '<div class="bot-grid">'+botStat('Bot status',online?'ONLINE':String(r.status||'offline').toUpperCase())+botStat('Health',g.health==null?'—':g.health+' HP')+botStat('Food',g.food==null?'—':g.food+'/20')+botStat('Position',pos)+botStat('Dimension',g.dimension||'—')+botStat('Game mode',g.gameMode||'—')+botStat('Minecraft version',g.version||d.order.server.version)+botStat('Players online',(g.players||[]).length)+botStat('Nearby entities',(g.nearbyEntities||[]).length)+'</div>'+
