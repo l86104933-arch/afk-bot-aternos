@@ -14,6 +14,9 @@ const { createMiningMissionPlan } = require('./lib/mining-mission');
 const { createHealthReport } = require('./lib/health');
 const { createRateLimiter } = require('./lib/rate-limit');
 const { normalizePublicChatMessage } = require('./lib/chat-safety');
+const { createPlatformStore } = require('./lib/platform-store');
+const { createTenantManager } = require('./lib/tenant-manager');
+const { createPlatformRoutes } = require('./lib/platform-routes');
 
 const env = process.env;
 const cfg = {
@@ -65,6 +68,20 @@ app.use((req,res,next)=>{
   next();
 });
 app.use(express.json({ limit: '16kb' }));
+const platformDataDir = env.PLATFORM_DATA_DIR || path.join(cfg.knowledgeDir, 'platform');
+const platformSessionDays = Number(env.PLATFORM_SESSION_DAYS || 7);
+const maxCustomerBots = Number(env.MAX_CUSTOMER_BOTS || 2);
+if (!Number.isInteger(platformSessionDays) || platformSessionDays < 1 || platformSessionDays > 90) {
+  console.error('[CONFIG] PLATFORM_SESSION_DAYS must be an integer from 1 to 90'); process.exit(1);
+}
+if (!Number.isInteger(maxCustomerBots) || maxCustomerBots < 1 || maxCustomerBots > 20) {
+  console.error('[CONFIG] MAX_CUSTOMER_BOTS must be an integer from 1 to 20'); process.exit(1);
+}
+const platformStore = createPlatformStore({
+  filePath: path.join(platformDataDir, 'platform.json'),
+  sessionTtlMs: platformSessionDays * 86400000
+});
+const tenantManager = createTenantManager({ maxBots: maxCustomerBots });
 const buildLock=createBuildLock();
 const state = {
   connected:false, startedAt:Date.now(), lastSpawnAt:null, lastDisconnect:null,
@@ -692,6 +709,12 @@ function requireAdmin(req,res,next) {
   if(!expected||a.length!==b.length||!crypto.timingSafeEqual(a,b)) return res.status(401).json({error:'Unauthorized'});
   next();
 }
+createPlatformRoutes({
+  app, express, store: platformStore, tenantManager, requireAdmin,
+  upiId: String(env.UPI_ID || 'rajpoothimanshu710@okhdfcbank').trim(),
+  sessionTtlMs: platformSessionDays * 86400000,
+  termDays: 30
+});
 app.get('/',(_req,res)=>res.sendFile(require('path').join(__dirname,'dashboard.html')));
 app.get('/health/live',(_req,res)=>res.json({status:'live',timestamp:new Date().toISOString()}));
 app.get('/health/ready',(_req,res)=>{
@@ -1002,6 +1025,7 @@ const server=app.listen(cfg.httpPort,'0.0.0.0',()=>record('INFO','HTTP dashboard
 function shutdown(signal) {
   if(state.shuttingDown)return;state.shuttingDown=true;record('INFO','Shutdown: '+signal);
   clearTimers();if(state.reconnectTimer)clearTimeout(state.reconnectTimer);
+  try{tenantManager.stopAll();}catch(_){}
   try{if(state.bot)state.bot.quit('Service stopping');}catch(_){}
   server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),5000).unref();
 }
