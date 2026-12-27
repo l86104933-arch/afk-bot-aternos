@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#09111e">
-<title>AG Bot Hosting · Admin</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#09111e"><meta name="description" content="Private AG AYUSH GAMING administration portal. Manage customer requests, payment reviews and bot hosting workers."><meta name="robots" content="noindex,nofollow"><meta name="application-name" content="AG AYUSH GAMING"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2218%22 fill=%22%2309111e%22/%3E%3Ctext x=%2232%22 y=%2243%22 font-size=%2230%22 font-family=%22Arial,sans-serif%22 font-weight=%22900%22 text-anchor=%22middle%22 fill=%22%2364e6f0%22%3EAG%3C/text%3E%3C/svg%3E">
+<title>AG AYUSH GAMING · Private Admin Portal</title>
 <style>
 :root{color-scheme:dark;--bg:#080f1b;--panel:rgba(17,29,48,.82);--line:rgba(153,190,232,.17);--muted:#93a8c2;--text:#eef5ff;--cyan:#64e6f0;--violet:#a18aff;--green:#69e3af;--red:#ff8294;--amber:#ffd18a}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(900px 580px at 85% -15%,#17385c 0%,transparent 58%),radial-gradient(650px 480px at -10% 30%,#28204b 0%,transparent 58%),var(--bg);color:var(--text);font:14px Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
@@ -103,7 +103,7 @@ button,.btn,a.btn{min-height:42px}
 
 </style></head>
 <body><div class="wrap">
-<header class="top"><div class="brand"><div class="logo">AG</div><div><b>AG BOT HOSTING</b><small>Administrator command center</small></div></div><div class="row"><a class="btn" href="/">Customer portal ↗</a><span class="pill">● Admin access</span></div></header>
+<header class="top"><div class="brand"><div class="logo">AG</div><div><b>AG BOT HOSTING</b><small>Private administration portal</small></div></div><div class="row"><a class="btn" href="/">Customer portal ↗</a><span class="pill">● Admin access</span></div></header>
 <section class="hero"><div class="eyebrow">PRIVATE OPERATIONS</div><h1>Hosting control center</h1><div class="muted">Review customer requests, set prices, verify UPI references and manage isolated bot workers.</div></section>
 <section id="login" class="panel"><div class="eyebrow">SECURE ADMIN SIGN IN</div><h2>Admin access</h2><p class="muted">Use your existing ADMIN_API_TOKEN from Railway Variables.</p><div class="field"><label>ADMIN API TOKEN</label><input id="token" type="password" autocomplete="current-password" placeholder="Paste ADMIN_API_TOKEN"></div><button class="btn primary" style="width:100%" onclick="login()">Open admin dashboard</button><div id="loginError" class="error"></div><div class="notice">Never share this token with customers. It can approve payments and control every hosted bot.</div></section>
 <section id="app" class="hidden">
