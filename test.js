@@ -280,7 +280,8 @@ test('platform order requires exact quoted payment and keeps customer payment da
   const server = { serverName: 'Buyer SMP', host: 'play.example.com', port: 25565, version: '1.21.11', botUsername: 'BuyerBot' };
   const order = await store.createOrder(user.id, server);
   assert.equal(order.status, 'awaiting_quote');
-  await assert.rejects(store.createOrder(user.id, server), /already have an open hosting request/);
+  const secondOrder = await store.createOrder(user.id, { ...server, serverName: 'Buyer SMP 2', botUsername: 'BuyerBot2' });
+  assert.equal(secondOrder.status, 'awaiting_quote');
   await store.updateOrder(order.id, { status: 'payment_required', amountDue: 149 });
   await assert.rejects(store.submitPayment(user.id, order.id, { amount: 150, utr: 'ABC123456789' }), /exactly/);
   const submitted = await store.submitPayment(user.id, order.id, { amount: 149, utr: 'ABC123456789' });
@@ -356,21 +357,32 @@ test('platform HTTP flow keeps customers isolated and only admin approval starts
   assert.equal(register.status, 201);
   const cookie = String(register.headers.get('set-cookie') || '').split(';')[0];
   assert.match(cookie, /^ag_customer_session=/);
+  const setPrice = await fetch(base + '/api/platform/admin/settings/pricing', {
+    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token' },
+    body: JSON.stringify({ monthlyPrice: 149 })
+  });
+  assert.equal(setPrice.status, 200);
+  const publicConfig = await fetch(base + '/api/platform/config');
+  assert.equal((await publicConfig.json()).monthlyPrice, 149);
   const created = await fetch(base + '/api/platform/orders', {
     method: 'POST', headers: { 'content-type': 'application/json', cookie },
     body: JSON.stringify({ serverName: 'HTTP SMP', host: '8.8.8.8', port: 25565, version: '1.21.11', botUsername: 'HTTPBot' })
   });
   assert.equal(created.status, 201);
-  const orderId = (await created.json()).order.id;
-  assert.equal(workers.size, 0);
-  const quote = await fetch(base + '/api/platform/admin/orders/' + orderId + '/quote', {
-    method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer test-admin-token' },
-    body: JSON.stringify({ amount: 99 })
+  const firstOrder = (await created.json()).order;
+  const orderId = firstOrder.id;
+  assert.equal(firstOrder.status, 'payment_required');
+  assert.equal(firstOrder.amountDue, 149);
+  const secondCreated = await fetch(base + '/api/platform/orders', {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ serverName: 'HTTP SMP 2', host: '8.8.4.4', port: 25566, version: '1.21.11', botUsername: 'HTTPBot2' })
   });
-  assert.equal(quote.status, 200);
+  assert.equal(secondCreated.status, 201);
+  assert.equal((await secondCreated.json()).order.amountDue, 149);
+  assert.equal(workers.size, 0);
   const payment = await fetch(base + '/api/platform/orders/' + orderId + '/payment', {
     method: 'POST', headers: { 'content-type': 'application/json', cookie },
-    body: JSON.stringify({ amount: 99, utr: 'TEST12345678' })
+    body: JSON.stringify({ amount: 149, utr: 'TEST12345678' })
   });
   assert.equal(payment.status, 200);
   assert.equal(workers.size, 0);
