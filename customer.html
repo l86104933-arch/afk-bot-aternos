@@ -182,7 +182,7 @@ function renderBotSettings(id,d){
  '<label class="bot-setting"><input type="checkbox" id="set-look-'+esc(id)+'" '+(s.lookAround!==false?'checked':'')+'> Look around</label>'+
  '<label class="bot-setting"><input type="checkbox" id="set-reconnect-'+esc(id)+'" '+(s.autoReconnect!==false?'checked':'')+'> Auto reconnect</label></div>'+
  '<button class="btn primary" style="width:100%" onclick="saveBotSettings(&quot;'+esc(id)+'&quot;)">Save bot settings</button><div id="bot-settings-msg-'+esc(id)+'" class="bot-muted" style="margin-top:8px"></div>'+
- '<div class="bot-cols"><div><h4>Online players</h4>'+players+'</div><div><h4>Nearby entities</h4>'+entities+'</div><div><h4>Inventory</h4>'+inventory+'</div><div><h4>Recent worker activity</h4>'+logs+'</div></div>'+
+ '<div class="bot-cols"><div><h4>Online players</h4>'+players+'</div><div><h4>Nearby entities</h4>'+entities+'</div><div><h4>Inventory</h4>'+inventory+'</div><div><h4>Player chat</h4>'+chat+'</div><div><h4>Recent worker activity</h4>'+logs+'</div></div>'+
  '<div class="bot-muted" style="margin-top:10px">Live game data refreshes when you tap Refresh. Settings are saved to your service and applied to a running worker.</div>';
 }
 async function saveBotSettings(id){
