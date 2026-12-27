@@ -80,6 +80,14 @@ button,.btn,a.btn{min-height:42px}
  #app>.stats,#app>#pricingPanel,#app>#requestsPanel,#app>#usersPanel{scroll-margin-top:60px}
 }
 @media(min-width:601px){.ag-mobile-nav{display:none}}
+
+/* Mobile scroll reliability: preserve the existing premium UI */
+@media(max-width:600px){
+ html{height:auto;min-height:100%;overflow-x:clip;overflow-y:auto;scroll-behavior:auto;overscroll-behavior-y:auto}
+ body{height:auto;min-height:100dvh;overflow-x:clip;overflow-y:visible;overscroll-behavior-y:auto;touch-action:pan-y;background-attachment:scroll}
+ .wrap{min-height:100dvh;padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+ .ag-mobile-nav{bottom:max(8px,env(safe-area-inset-bottom));}
+}
 </style></head>
 <body><div class="wrap">
 <header class="top"><div class="brand"><div class="logo">AG</div><div><b>AG BOT HOSTING</b><small>Administrator command center</small></div></div><div class="row"><a class="btn" href="/">Customer portal ↗</a><span class="pill">● Admin access</span></div></header>
